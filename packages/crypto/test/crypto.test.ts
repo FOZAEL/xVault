@@ -110,7 +110,7 @@ describe("account lifecycle", () => {
     const id = uuidv7();
     const enc = encryptItem(ws, id, { type: "login", name: "GitHub", login: { username: "me", password: "pw" } });
     const rec1: ItemRecord = { id, workspace_id: ws.id, revision: 1, created_at: "", updated_at: "", ...enc };
-    expect(decryptItem(ws, rec1).login?.password).toBe("pw");
+    expect(decryptItem(ws, rec1).fields?.password).toBe("pw");
     // An item moved to another id must not decrypt.
     expect(() => decryptItem(ws, { ...rec1, id: uuidv7() })).toThrow();
     // Editing keeps the item key.

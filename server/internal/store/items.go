@@ -66,16 +66,37 @@ func (s *Store) CreateItem(ctx context.Context, it *Item) (*Item, error) {
 }
 
 // UpdateItem applies an optimistic-concurrency update: it only succeeds if
-// the stored revision equals expectedRevision.
+// the stored revision equals expectedRevision. The previous revision is kept
+// in item_versions (newest MaxVersions).
 func (s *Store) UpdateItem(ctx context.Context, it *Item, expectedRevision int64) (*Item, error) {
-	out, err := scanItem(s.DB.QueryRow(ctx, `UPDATE items SET key_version=$3, wrapped_item_key=$4, data=$5,
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	tag, err := tx.Exec(ctx, `INSERT INTO item_versions (item_id, revision, key_version, wrapped_item_key, data, created_at)
+		SELECT id, revision, key_version, wrapped_item_key, data, updated_at FROM items
+		WHERE id=$1 AND revision=$2 AND deleted_at IS NULL`, it.ID, expectedRevision)
+	if err != nil {
+		return nil, err
+	}
+	if tag.RowsAffected() != 1 {
+		return nil, ErrConflict
+	}
+	out, err := scanItem(tx.QueryRow(ctx, `UPDATE items SET key_version=$3, wrapped_item_key=$4, data=$5,
 		revision=revision+1, updated_at=now()
 		WHERE id=$1 AND revision=$2 AND deleted_at IS NULL RETURNING `+itemCols,
 		it.ID, expectedRevision, it.KeyVersion, it.WrappedItemKey, it.Data))
 	if errors.Is(err, ErrNotFound) {
 		return nil, ErrConflict
 	}
-	return out, err
+	if err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM item_versions WHERE item_id=$1 AND revision <= $2`, it.ID, out.Revision-1-MaxVersions); err != nil {
+		return nil, err
+	}
+	return out, tx.Commit(ctx)
 }
 
 func (s *Store) SetItemDeleted(ctx context.Context, id string, deleted bool) (*Item, error) {

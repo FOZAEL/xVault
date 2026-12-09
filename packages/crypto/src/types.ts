@@ -75,18 +75,8 @@ export interface WorkspaceMeta {
   kind: "personal" | "shared";
 }
 
-export type ItemType = "login" | "note";
+import type { Item } from "./templates.js";
 
-export interface ItemPlain {
-  type: ItemType;
-  name: string;
-  notes?: string;
-  favorite?: boolean;
-  login?: {
-    username?: string;
-    password?: string;
-    urls?: string[];
-    totp?: string;
-  };
-  fields?: { name: string; value: string; hidden?: boolean }[];
-}
+/** @deprecated use Item */
+export type ItemPlain = Item;
+export type ItemType = string;

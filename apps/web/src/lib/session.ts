@@ -5,6 +5,8 @@ export interface Session {
   token: string;
   isOwner: boolean;
   account: UnlockedAccount;
+  /** Master-wrapped Account Key, to re-check the master password locally (re-prompt). */
+  wrappedAccountKey: string;
 }
 
 const EMAIL_KEY = "xvault.lastEmail";

@@ -28,6 +28,7 @@ type Config struct {
 	TrustProxy bool
 	SetupToken string
 	Version    string
+	DataDir    string
 }
 
 type Server struct {
@@ -67,6 +68,11 @@ func (s *Server) routes() {
 	m.HandleFunc("PUT /api/items/{id}", s.unsealed(s.auth(false, s.updateItem)))
 	m.HandleFunc("DELETE /api/items/{id}", s.unsealed(s.auth(false, s.deleteItem)))
 	m.HandleFunc("POST /api/items/{id}/restore", s.unsealed(s.auth(false, s.restoreItem)))
+	m.HandleFunc("DELETE /api/items/{id}/permanent", s.unsealed(s.auth(false, s.purgeItem)))
+	m.HandleFunc("GET /api/items/{id}/versions", s.unsealed(s.auth(false, s.itemVersions)))
+	m.HandleFunc("PUT /api/attachments/{id}", s.unsealed(s.auth(false, s.uploadAttachment)))
+	m.HandleFunc("GET /api/attachments/{id}", s.unsealed(s.auth(false, s.downloadAttachment)))
+	m.HandleFunc("DELETE /api/attachments/{id}", s.unsealed(s.auth(false, s.deleteAttachment)))
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -76,7 +82,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.Set("Referrer-Policy", "no-referrer")
 	h.Set("X-Frame-Options", "DENY")
 	h.Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
-	r.Body = http.MaxBytesReader(w, r.Body, 4<<20)
+	limit := int64(4 << 20)
+	if r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, "/api/attachments/") {
+		limit = maxAttachmentEnc + 1
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
 	start := time.Now()
 	rw := &statusWriter{ResponseWriter: w, status: 200}
 	defer func() {
@@ -96,6 +106,9 @@ type statusWriter struct {
 }
 
 func (w *statusWriter) WriteHeader(c int) { w.status = c; w.ResponseWriter.WriteHeader(c) }
+
+// Unwrap lets http.ResponseController reach the real writer (deadlines).
+func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 // --- helpers -----------------------------------------------------------------
 

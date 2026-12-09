@@ -7,3 +7,8 @@ export * from "./recovery.js";
 export * from "./sign.js";
 export * from "./account.js";
 export * from "./types.js";
+export * from "./templates.js";
+export * from "./totp.js";
+export * from "./attachment.js";
+export * from "./passphrase.js";
+export * from "./workspaces.js";

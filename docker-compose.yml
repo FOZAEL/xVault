@@ -42,6 +42,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    volumes:
+      - attachments:/data # client-encrypted attachment files
     read_only: true
     tmpfs:
       - /tmp
@@ -67,3 +69,4 @@ services:
 
 volumes:
   pgdata:
+  attachments:

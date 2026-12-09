@@ -6,7 +6,7 @@ import {
   rewrapForNewPassword, wipe, normalizeWords, randomBytes, type KdfParams,
 } from "@xvault/crypto";
 import { api, setToken } from "../lib/api";
-import { estimateBits } from "../lib/generator";
+import { estimateBits } from "../lib/strength";
 import { lastEmail, rememberEmail, type Session } from "../lib/session";
 import { AuthCard, Button, ErrorText, Field, Input, PasswordInput, cx, errMsg } from "../components/ui";
 
@@ -124,7 +124,7 @@ export function CreateAccountScreen({ owner, onSession, onLogin }: { owner: bool
             const res = await api.register({ ...n.request, ...(owner ? { setup_token: token.trim() } : {}) });
             setToken(res.token);
             rememberEmail(n.request.email);
-            setPending({ words: n.recoveryWords, session: { token: res.token, isOwner: res.account.is_owner, account: n.account } });
+            setPending({ words: n.recoveryWords, session: { token: res.token, isOwner: res.account.is_owner, account: n.account, wrappedAccountKey: res.account.wrapped_account_key } });
           } catch (err) {
             setError(errMsg(err));
           } finally {
@@ -183,7 +183,7 @@ export function LoginScreen({ onSession, onRecover, onSignup }: { onSession: (s:
             wipe(wrapKey);
             setToken(res.token);
             rememberEmail(res.account.email);
-            onSession({ token: res.token, isOwner: res.account.is_owner, account });
+            onSession({ token: res.token, isOwner: res.account.is_owner, account, wrappedAccountKey: res.account.wrapped_account_key });
           } catch (err) {
             setError(errMsg(err));
           } finally {
@@ -242,7 +242,7 @@ export function RecoverScreen({ onSession, onBack }: { onSession: (s: Session) =
             setToken(rec.token);
             const res = await api.changePassword(np);
             setToken(res.token);
-            onSession({ token: res.token, isOwner: res.account.is_owner, account });
+            onSession({ token: res.token, isOwner: res.account.is_owner, account, wrappedAccountKey: res.account.wrapped_account_key });
           } catch (err) {
             setError(errMsg(err));
           } finally {

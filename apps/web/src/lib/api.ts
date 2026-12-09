@@ -82,5 +82,29 @@ export const api = {
   updateItem: (id: string, b: { revision: number; key_version: number; wrapped_item_key: string; data: string }) =>
     req<ItemRecord>("PUT", `/api/items/${id}`, b),
   deleteItem: (id: string) => req<ItemRecord>("DELETE", `/api/items/${id}`),
+  purgeItem: (id: string) => req<void>("DELETE", `/api/items/${id}/permanent`),
+  versions: (id: string) =>
+    req<{ versions: { revision: number; key_version: number; wrapped_item_key: string; data: string; created_at: string }[] }>(
+      "GET",
+      `/api/items/${id}/versions`,
+    ),
+  uploadAttachment: async (id: string, itemId: string, blob: Uint8Array) => {
+    const res = await fetch(`/api/attachments/${id}?item_id=${itemId}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/octet-stream", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: blob as BodyInit,
+      credentials: "omit",
+    });
+    if (!res.ok) {
+      const d = await res.json().catch(() => ({}));
+      throw new ApiError(res.status, d.code ?? "error", d.error ?? `Upload failed (${res.status})`);
+    }
+  },
+  downloadAttachment: async (id: string): Promise<Uint8Array> => {
+    const res = await fetch(`/api/attachments/${id}`, { headers: token ? { Authorization: `Bearer ${token}` } : {}, credentials: "omit", cache: "no-store" });
+    if (!res.ok) throw new ApiError(res.status, "error", `Download failed (${res.status})`);
+    return new Uint8Array(await res.arrayBuffer());
+  },
+  deleteAttachment: (id: string) => req<void>("DELETE", `/api/attachments/${id}`),
   restoreItem: (id: string) => req<ItemRecord>("POST", `/api/items/${id}/restore`),
 };

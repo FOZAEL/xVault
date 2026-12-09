@@ -6,7 +6,7 @@ import { execSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import {
   createAccount, deriveLogin, unlockWithWrapKey, wrapUnsealShare, encryptItem, decryptItem, uuidv7,
-  recoveryAuthKey, unlockWithRecovery, rewrapForNewPassword, type KdfParams,
+  recoveryAuthKey, unlockWithRecovery, rewrapForNewPassword, randomBytes, encryptAttachment, decryptAttachment, type KdfParams,
 } from "../packages/crypto/src/index.js";
 
 const BASE = process.env.XVAULT_URL ?? "http://127.0.0.1:8080";
@@ -99,8 +99,27 @@ await call("POST", "/api/items", { id: noteId, workspace_id: ws.id, ...encryptIt
 await call("DELETE", `/api/items/${noteId}`);
 await call("POST", `/api/items/${noteId}/restore`);
 let sync = await call("GET", "/api/sync");
-if (sync.items.length !== 2 || decryptItem(ws, sync.items.find((i: any) => i.id === id)).login?.password !== "n3w!") throw new Error("sync mismatch");
+if (sync.items.length !== 2 || decryptItem(ws, sync.items.find((i: any) => i.id === id)).fields?.password !== "n3w!") throw new Error("sync mismatch");
 step("items: create, update with revision check, trash, restore, sync and decrypt");
+
+// M2: history, attachments, permanent delete
+const hist = await call("GET", `/api/items/${id}/versions`);
+if (hist.versions.length !== 1 || decryptItem(ws, { ...item, ...hist.versions[0] }).name !== "GitHub") throw new Error("history mismatch");
+const attId = uuidv7();
+const attKey = randomBytes(32);
+const file = randomBytes(200_000);
+const blob = encryptAttachment(attKey, attId, file);
+const up = await fetch(BASE + `/api/attachments/${attId}?item_id=${id}`, { method: "PUT", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/octet-stream" }, body: blob });
+if (up.status !== 201) throw new Error("upload failed " + up.status + " " + (await up.text()));
+const badUp = await fetch(BASE + `/api/attachments/${uuidv7()}?item_id=${id}`, { method: "PUT", headers: { Authorization: `Bearer ${token}` }, body: new Uint8Array(100) });
+if (badUp.status !== 400) throw new Error("non-attachment body accepted");
+const down = new Uint8Array(await (await fetch(BASE + `/api/attachments/${attId}`, { headers: { Authorization: `Bearer ${token}` } })).arrayBuffer());
+if (Buffer.compare(Buffer.from(decryptAttachment(attKey, attId, down)), Buffer.from(file)) !== 0) throw new Error("attachment round trip failed");
+await call("DELETE", `/api/items/${noteId}/permanent`, undefined, 409);
+await call("DELETE", `/api/items/${noteId}`);
+await call("DELETE", `/api/items/${noteId}/permanent`, undefined, 204);
+await call("GET", `/api/items/${noteId}/versions`, undefined, 404);
+step("M2: version history, 200 KB encrypted attachment round trip, delete forever only from trash");
 
 token = null;
 const words = n.recoveryWords.join(" ");

@@ -122,14 +122,16 @@ func runServer() error {
 		fmt.Fprintf(os.Stderr, "\n  xVault setup token: %s\n  Use it on the setup screen to initialize the server and create the owner account.\n\n", setupToken)
 	}
 
+	apiSrv := api.New(api.Config{
+		SignupOpen: envBool("XVAULT_SIGNUP_OPEN"),
+		TrustProxy: envBool("XVAULT_TRUST_PROXY"),
+		SetupToken: setupToken,
+		Version:    version,
+		DataDir:    env("XVAULT_DATA_DIR", "/data"),
+	}, st, sm, log)
 	srv := &http.Server{
-		Addr: listen,
-		Handler: api.New(api.Config{
-			SignupOpen: envBool("XVAULT_SIGNUP_OPEN"),
-			TrustProxy: envBool("XVAULT_TRUST_PROXY"),
-			SetupToken: setupToken,
-			Version:    version,
-		}, st, sm, log),
+		Addr:              listen,
+		Handler:           apiSrv,
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,
@@ -145,6 +147,7 @@ func runServer() error {
 				return
 			case <-t.C:
 				st.PurgeExpiredSessions(ctx)
+				apiSrv.RunPurge()
 			}
 		}
 	}()

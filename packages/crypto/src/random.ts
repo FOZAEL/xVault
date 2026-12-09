@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 export function randomBytes(n: number): Uint8Array {
   const out = new Uint8Array(n);
-  globalThis.crypto.getRandomValues(out);
+  // getRandomValues fills at most 65536 bytes per call.
+  for (let off = 0; off < n; off += 65536) globalThis.crypto.getRandomValues(out.subarray(off, Math.min(n, off + 65536)));
   return out;
 }
 

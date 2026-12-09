@@ -14,9 +14,9 @@ import { DEFAULT_KDF, deriveMasterKey, splitMasterKey, type KdfParams } from "./
 import { generateRecoveryKey, recoveryKeyToWords, splitRecoveryKey, wordsToRecoveryKey } from "./recovery.js";
 import { hybridSign, hybridVerify, signingKeygen } from "./sign.js";
 import { randomBytes, uuidv7 } from "./random.js";
+import { normalizeItem, type Item } from "./templates.js";
 import type {
   AccountBundle,
-  ItemPlain,
   ItemRecord,
   PublicKeys,
   RegisterRequest,
@@ -234,7 +234,7 @@ export async function rewrapForNewPassword(
 export function encryptItem(
   ws: UnlockedWorkspace,
   itemId: string,
-  plain: ItemPlain,
+  plain: Item,
   existingWrappedKey?: string,
 ): { wrapped_item_key: string; data: string; key_version: number } {
   let ik: Uint8Array;
@@ -251,10 +251,10 @@ export function encryptItem(
   return { wrapped_item_key: wrapped, data, key_version: ws.keyVersion };
 }
 
-export function decryptItem(ws: UnlockedWorkspace, rec: ItemRecord): ItemPlain {
+export function decryptItem(ws: UnlockedWorkspace, rec: ItemRecord): Item {
   const ik = open(ws.key, rec.wrapped_item_key, { context: ctx.itemKey(ws.id, rec.id), kid: wsKid(rec.key_version) });
   try {
-    return JSON.parse(fromUtf8(open(ik, rec.data, { context: ctx.item(ws.id, rec.id), kid: "ik" }))) as ItemPlain;
+    return normalizeItem(JSON.parse(fromUtf8(open(ik, rec.data, { context: ctx.item(ws.id, rec.id), kid: "ik" }))) as Item);
   } finally {
     wipe(ik);
   }
