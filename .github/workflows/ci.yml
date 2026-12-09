@@ -23,6 +23,7 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm --filter @xvault/crypto test
       - run: pnpm --filter @xvault/web build
+      - run: pnpm --filter @xvault/extension build
 
   go:
     runs-on: ubuntu-latest

@@ -1,0 +1,56 @@
+name: release
+
+# Push a version tag (v1.2.3, or v1.2.3-beta.1 for a pre-release) to build the
+# Chrome extension and attach it to a GitHub Release as a zip with a SHA-256 file.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to (re)build, e.g. v0.1.0"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  extension:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the release and upload assets
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @xvault/crypto build
+      - run: pnpm --filter @xvault/crypto test
+      - run: pnpm --filter @xvault/extension build
+      - name: Stamp version and zip
+        working-directory: apps/extension
+        run: |
+          node scripts/set-version.mjs "$TAG"
+          name="xvault-extension-${TAG}.zip"
+          (cd dist && zip -qrX "../$name" .)
+          sha256sum "$name" > "$name.sha256"
+          echo "ZIP=apps/extension/$name" >> "$GITHUB_ENV"
+      - name: Create or update the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pre=""
+          case "$TAG" in *-*) pre="--prerelease" ;; esac
+          notes="Chrome extension: download xvault-extension-$TAG.zip, unzip it, open chrome://extensions, turn on Developer mode, choose Load unpacked and pick the unzipped folder. Check the zip against the .sha256 file first."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ZIP" "$ZIP.sha256" --clobber
+          else
+            gh release create "$TAG" "$ZIP" "$ZIP.sha256" $pre --verify-tag --title "xVault $TAG" --notes "$notes" --generate-notes
+          fi

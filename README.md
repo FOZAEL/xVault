@@ -64,12 +64,21 @@ XVAULT_DOMAIN=vault.example.com docker compose -f docker-compose.yml -f docker-c
 
 ## Chrome extension
 
-```sh
-pnpm --filter @xvault/extension build
-```
+**From a release (easiest):**
 
-Open `chrome://extensions`, turn on Developer mode, choose **Load unpacked** and pick `apps/extension/dist`.
-In the extension's options, enter your server address (for example `https://xvault.example.com`) and allow
+1. Open the [latest release](https://github.com/FOZAEL/xVault/releases/latest) and download `xvault-extension-vX.Y.Z.zip`
+   (optionally check it against the `.sha256` file next to it: `sha256sum -c xvault-extension-vX.Y.Z.zip.sha256`).
+2. Unzip it into a folder you will keep. Chrome loads the extension from that folder, so do not delete it.
+3. Open `chrome://extensions`, turn on **Developer mode** (top right), click **Load unpacked** and pick the unzipped folder.
+4. To update, unzip the new release over the same folder and click the reload icon on the xVault card.
+
+**From source:** run `pnpm --filter @xvault/extension build` and load `apps/extension/dist` the same way.
+
+**Publishing a release:** push a version tag, for example `git tag v0.2.0 && git push origin v0.2.0`. The
+`release` workflow builds the extension, stamps the tag's version into the manifest, and attaches the zip and its
+SHA-256 to a GitHub Release. Tags with a suffix (`v0.2.0-beta.1`) become pre-releases.
+
+After loading it, open the extension's options, enter your server address (for example `https://xvault.example.com`) and allow
 access when Chrome asks. The extension only talks to that one server.
 
 - Unlock with your master password. Keys stay in memory and `chrome.storage.session` (never on disk)
