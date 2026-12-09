@@ -9,7 +9,7 @@
     "dev": "turbo run dev",
     "typecheck": "turbo run typecheck",
     "vectors": "pnpm --filter @xvault/crypto run vectors",
-    "e2e": "pnpm --filter @xvault/crypto exec tsx ../../scripts/e2e.ts"
+    "e2e": "pnpm --filter @xvault/crypto exec tsx ../../scripts/e2e.mts"
   },
   "devDependencies": {
     "turbo": "^2.5.0",
