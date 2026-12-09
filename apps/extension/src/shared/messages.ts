@@ -59,7 +59,7 @@ export type PageRequest =
   | { type: "openUnlock" }
   | { type: "openAndFill"; id: string }
   | { type: "addItem"; item: import("@xvault/crypto").Item; workspaceId?: string }
-  | { type: "scheduleClipboardClear" };
+  | { type: "scheduleClipboardClear"; id?: string };
 
 export type ContentRequest =
   | { type: "forms"; count: number; page: string }

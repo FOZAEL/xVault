@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import React, { forwardRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
+import React, { createContext, forwardRef, useContext, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
 import { Check, Copy, Eye, EyeOff, Loader2 } from "lucide-react";
 import { copySecret } from "../lib/clipboard";
 
@@ -119,13 +119,18 @@ export function Logo({ className }: { className?: string }) {
   );
 }
 
+/** Lets a view learn that one of its values was copied (to record "last used"). */
+export const CopiedContext = createContext<(() => void) | null>(null);
+
 export function CopyButton({ value, label = "Copy" }: { value: string; label?: string }) {
   const [done, setDone] = useState(false);
+  const onCopied = useContext(CopiedContext);
   return (
     <button
       type="button"
       onClick={async () => {
         await copySecret(value);
+        onCopied?.();
         setDone(true);
         setTimeout(() => setDone(false), 1500);
       }}

@@ -4,6 +4,7 @@ import { Plus, X } from "lucide-react";
 import { templateFor, type CustomField, type CustomFieldKind, type FieldDef, type Item } from "@xvault/crypto";
 import { Button, ErrorText, Field, Input, PasswordInput, Select, Textarea, errMsg } from "./ui";
 import { GeneratorButton } from "./Generator";
+import { TagInput } from "./TagInput";
 
 function FieldInput({ def, value, onChange }: { def: FieldDef; value: string; onChange: (v: string) => void }) {
   const common = { value, placeholder: def.placeholder, autoComplete: "off", spellCheck: false };
@@ -41,7 +42,7 @@ function FieldInput({ def, value, onChange }: { def: FieldDef; value: string; on
 
 const CUSTOM_KINDS: CustomFieldKind[] = ["text", "hidden", "url", "date", "boolean"];
 
-export function ItemEditor({ initial, isNew, onSave, onCancel }: { initial: Item; isNew: boolean; onSave: (p: Item) => Promise<void>; onCancel: () => void }) {
+export function ItemEditor({ initial, isNew, onSave, onCancel, allTags = [] }: { initial: Item; isNew: boolean; onSave: (p: Item) => Promise<void>; onCancel: () => void; allTags?: string[] }) {
   const [d, setD] = useState<Item>(() => ({ ...initial, fields: { ...(initial.fields ?? {}) }, urls: initial.urls?.length ? [...initial.urls] : undefined, custom: initial.custom ? initial.custom.map((c) => ({ ...c })) : [] }));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -68,6 +69,7 @@ export function ItemEditor({ initial, isNew, onSave, onCancel }: { initial: Item
           };
           if (!clean.custom?.length) delete clean.custom;
           if (!clean.urls?.length) delete clean.urls;
+          if (!clean.tags?.length) delete clean.tags;
           await onSave(clean);
         } catch (err) {
           setError(errMsg(err));
@@ -133,6 +135,9 @@ export function ItemEditor({ initial, isNew, onSave, onCancel }: { initial: Item
 
       <Field label="Notes">
         <Textarea value={d.notes ?? ""} onChange={(e) => setD({ ...d, notes: e.target.value })} rows={d.type === "note" ? 12 : 4} />
+      </Field>
+      <Field label="Tags">
+        <TagInput value={d.tags ?? []} onChange={(tags) => setD({ ...d, tags })} suggestions={allTags} />
       </Field>
       <label className="flex items-start gap-3 rounded-lg border border-zinc-200 p-3 text-sm dark:border-zinc-800">
         <input type="checkbox" className="mt-0.5 accent-emerald-600" checked={!!d.vault_only} onChange={(e) => setD({ ...d, vault_only: e.target.checked || undefined })} />

@@ -165,6 +165,7 @@ func (s *Server) deleteWorkspace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.removeAttachmentFiles(ids)
+	s.audit(r, sessionFrom(r).UserID, evWorkspaceDelete, "")
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -277,6 +278,7 @@ func (s *Server) addMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.log.Info("workspace member added")
+	s.audit(r, sessionFrom(r).UserID, evMemberAdded, "role "+req.Role)
 	w.WriteHeader(http.StatusNoContent)
 }
 

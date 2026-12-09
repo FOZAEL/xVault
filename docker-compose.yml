@@ -43,11 +43,18 @@ services:
       XVAULT_TRUST_PROXY: "true"
       XVAULT_SIGNUP_OPEN: ${XVAULT_SIGNUP_OPEN:-false}
       XVAULT_SETUP_TOKEN: ${XVAULT_SETUP_TOKEN:-}
+      XVAULT_DOMAIN: ${XVAULT_DOMAIN:-}
+      XVAULT_ALERT_NTFY_URL: ${XVAULT_ALERT_NTFY_URL:-}
+      XVAULT_ALERT_NTFY_TOKEN: ${XVAULT_ALERT_NTFY_TOKEN:-}
+      XVAULT_ALERT_WEBHOOK: ${XVAULT_ALERT_WEBHOOK:-}
+      XVAULT_ALERT_EVENTS: ${XVAULT_ALERT_EVENTS:-}
+      XVAULT_BACKUP_INTERVAL_HOURS: ${XVAULT_BACKUP_INTERVAL_HOURS:-24}
+      XVAULT_BACKUP_KEEP: ${XVAULT_BACKUP_KEEP:-14}
     depends_on:
       postgres:
         condition: service_healthy
     volumes:
-      - attachments:/data # client-encrypted attachment files
+      - attachments:/data # client-encrypted attachments and encrypted backups (/data/backups)
     read_only: true
     tmpfs:
       - /tmp

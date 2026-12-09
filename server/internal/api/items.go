@@ -23,6 +23,7 @@ type ItemJSON struct {
 	CreatedAt      time.Time  `json:"created_at"`
 	UpdatedAt      time.Time  `json:"updated_at"`
 	DeletedAt      *time.Time `json:"deleted_at"`
+	LastUsedAt     *time.Time `json:"last_used_at"`
 }
 
 func (s *Server) itemOut(keys *seal.Keys, it *store.Item) (*ItemJSON, error) {
@@ -35,7 +36,7 @@ func (s *Server) itemOut(keys *seal.Keys, it *store.Item) (*ItemJSON, error) {
 		return nil, err
 	}
 	return &ItemJSON{ID: it.ID, WorkspaceID: it.WorkspaceID, KeyVersion: it.KeyVersion, WrappedItemKey: string(wik),
-		Data: string(data), Revision: it.Revision, CreatedAt: it.CreatedAt, UpdatedAt: it.UpdatedAt, DeletedAt: it.DeletedAt}, nil
+		Data: string(data), Revision: it.Revision, CreatedAt: it.CreatedAt, UpdatedAt: it.UpdatedAt, DeletedAt: it.DeletedAt, LastUsedAt: it.LastUsedAt}, nil
 }
 
 func canWrite(role string) bool { return role == "owner" || role == "admin" || role == "editor" }
@@ -233,6 +234,31 @@ func (s *Server) setDeleted(w http.ResponseWriter, r *http.Request, deleted bool
 		return
 	}
 	s.respondItem(w, r, keys, saved, http.StatusOK)
+}
+
+// touchItem marks an item as used. Any member may, viewers included.
+func (s *Server) touchItem(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !validUUID(id) {
+		writeErr(w, http.StatusNotFound, "not_found", "item not found")
+		return
+	}
+	it, err := s.store.GetItem(r.Context(), id)
+	if err == nil {
+		_, _, err = s.store.MemberRole(r.Context(), it.WorkspaceID, sessionFrom(r).UserID)
+	}
+	if errors.Is(err, store.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, "not_found", "item not found")
+		return
+	}
+	if err == nil {
+		err = s.store.TouchItem(r.Context(), id)
+	}
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) deleteItem(w http.ResponseWriter, r *http.Request)  { s.setDeleted(w, r, true) }

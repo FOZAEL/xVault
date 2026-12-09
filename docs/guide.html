@@ -565,10 +565,13 @@ docker compose exec api /xvault status</code></pre>
 <section id="backups">
   <h2>11. Backups</h2>
   <p class="sub">A backup is only useful with the shares that unseal it.</p>
+  <p>The server backs itself up every 24 hours (<code>XVAULT_BACKUP_INTERVAL_HOURS</code>) into <code>/data/backups</code> and keeps the last 14. Each backup holds the database and the attachments, is sealed with the server key, and is read back right after it is written (the restore test). Open <b>Security &rarr; Backups</b> to run one now or download one. Keep a downloaded copy away from the server.</p>
+  <p><b>Restore</b> into a fresh install: copy the file into the api container's <code>/data</code>, run <code>/xvault restore /data/xvault-&hellip;.xvbak</code> in that container, restart it, then unseal with the shares of the old server. The data loads during that unseal and everyone signs in again with their usual master password.</p>
   <table>
     <thead><tr><th>Back up</th><th>Where it lives</th><th>Notes</th></tr></thead>
     <tbody>
-      <tr><td>Database</td><td><code>pgdata</code> volume</td><td><code>docker compose exec postgres pg_dump -U xvault xvault &gt; xvault.sql</code>. Contains only ciphertext</td></tr>
+      <tr><td>Automatic backups</td><td><code>/data/backups</code> (attachments volume)</td><td>Database and attachments together. Download one now and then</td></tr>
+      <tr><td>Database (manual)</td><td><code>pgdata</code> volume</td><td><code>docker compose exec postgres pg_dump -U xvault xvault &gt; xvault.sql</code>. Contains only ciphertext</td></tr>
       <tr><td>Attachments</td><td><code>attachments</code> volume (<code>/data</code> in the api container)</td><td>Encrypted files, useless without the database</td></tr>
       <tr><td>Unseal shares</td><td>Your separate places</td><td>Never next to the backups</td></tr>
       <tr><td>Recovery key</td><td>Paper</td><td>One per account. Each person keeps their own</td></tr>

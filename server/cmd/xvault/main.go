@@ -5,6 +5,7 @@
 //	xvault server                 run the API (default)
 //	xvault status  [-addr URL]    print seal status
 //	xvault unseal  [-addr URL]    enter one unseal share (read from the terminal)
+//	xvault restore FILE           load a backup into a fresh install (then restart and unseal)
 //	xvault healthcheck            exit 0 if the local API answers (for Docker)
 package main
 
@@ -21,6 +22,8 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -28,6 +31,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/FOZAEL/xVault/server/internal/api"
+	"github.com/FOZAEL/xVault/server/internal/backup"
 	"github.com/FOZAEL/xVault/server/internal/seal"
 	"github.com/FOZAEL/xVault/server/internal/store"
 	"github.com/FOZAEL/xVault/server/internal/vcrypto"
@@ -51,10 +55,12 @@ func main() {
 		err = runUnseal(args)
 	case "healthcheck":
 		err = runHealthcheck()
+	case "restore":
+		err = runRestore(args)
 	case "version":
 		fmt.Println(version)
 	default:
-		err = fmt.Errorf("unknown command %q (server, status, unseal, healthcheck, version)", cmd)
+		err = fmt.Errorf("unknown command %q (server, status, unseal, restore, healthcheck, version)", cmd)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
@@ -68,6 +74,25 @@ func env(k, def string) string {
 	}
 	return def
 }
+
+func splitList(s string) []string {
+	out := []string{}
+	for _, p := range strings.Split(s, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func envInt(k string, def int) int {
+	if v, err := strconv.Atoi(os.Getenv(k)); err == nil && v >= 0 {
+		return v
+	}
+	return def
+}
+
+func envHours(k string, def int) time.Duration { return time.Duration(envInt(k, def)) * time.Hour }
 
 func envBool(k string) bool {
 	v := strings.ToLower(os.Getenv(k))
@@ -123,12 +148,20 @@ func runServer() error {
 	}
 
 	apiSrv := api.New(api.Config{
-		SignupOpen: envBool("XVAULT_SIGNUP_OPEN"),
-		TrustProxy: envBool("XVAULT_TRUST_PROXY"),
-		SetupToken: setupToken,
-		Version:    version,
-		DataDir:    env("XVAULT_DATA_DIR", "/data"),
+		SignupOpen:     envBool("XVAULT_SIGNUP_OPEN"),
+		TrustProxy:     envBool("XVAULT_TRUST_PROXY"),
+		SetupToken:     setupToken,
+		Version:        version,
+		DataDir:        env("XVAULT_DATA_DIR", "/data"),
+		AlertNtfy:      os.Getenv("XVAULT_ALERT_NTFY_URL"),
+		AlertNtfyToken: os.Getenv("XVAULT_ALERT_NTFY_TOKEN"),
+		AlertWebhook:   os.Getenv("XVAULT_ALERT_WEBHOOK"),
+		AlertEvents:    splitList(env("XVAULT_ALERT_EVENTS", strings.Join(api.DefaultAlertEvents, ","))),
+		PublicName:     os.Getenv("XVAULT_DOMAIN"),
+		BackupInterval: envHours("XVAULT_BACKUP_INTERVAL_HOURS", 24),
+		BackupKeep:     envInt("XVAULT_BACKUP_KEEP", 14),
 	}, st, sm, log)
+	go apiSrv.BackupLoop(ctx)
 	srv := &http.Server{
 		Addr:              listen,
 		Handler:           apiSrv,
@@ -283,5 +316,67 @@ func runHealthcheck() error {
 	if resp.StatusCode != 200 {
 		return fmt.Errorf("status %d", resp.StatusCode)
 	}
+	return nil
+}
+
+// runRestore puts a backup in place on a fresh install: the seal config goes
+// into the database now; the data is loaded at the next unseal, because only
+// the unseal shares of the server the backup came from can open it.
+func runRestore(args []string) error {
+	if len(args) != 1 {
+		return errors.New("usage: xvault restore /data/backups/xvault-YYYYMMDD-HHMMSS.xvbak")
+	}
+	dbURL := os.Getenv("XVAULT_DATABASE_URL")
+	if dbURL == "" {
+		return errors.New("XVAULT_DATABASE_URL is required")
+	}
+	ctx := context.Background()
+	src, err := os.Open(args[0])
+	if err != nil {
+		return err
+	}
+	defer src.Close()
+	h, err := backup.ReadHeader(bufio.NewReader(src))
+	if err != nil {
+		return err
+	}
+	st, err := store.Open(ctx, dbURL)
+	if err != nil {
+		return fmt.Errorf("database: %w", err)
+	}
+	defer st.Close()
+	if err := st.Migrate(ctx); err != nil {
+		return err
+	}
+	empty, err := st.DatabaseEmpty(ctx)
+	if err != nil {
+		return err
+	}
+	if !empty {
+		return errors.New("this server is already set up; restore only into a fresh install (empty database)")
+	}
+	dataDir := env("XVAULT_DATA_DIR", "/data")
+	dst := filepath.Join(dataDir, api.RestorePending)
+	if _, err := src.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, src); err != nil {
+		out.Close()
+		return err
+	}
+	if err := out.Close(); err != nil {
+		return err
+	}
+	c := h.Seal
+	if err := st.RestoreSealConfig(ctx, &store.SealConfig{Shares: c.Shares, Threshold: c.Threshold, RootKeyEnc: c.RootKeyEnc, KeyringEnc: c.KeyringEnc}); err != nil {
+		return err
+	}
+	fmt.Printf("Backup from %s is ready to load.\n", h.Created.Format(time.RFC1123))
+	fmt.Printf("Now restart the api container and unseal with %d of the %d shares of the server this backup came from.\n", c.Threshold, c.Shares)
+	fmt.Println("The data is loaded during that unseal.")
 	return nil
 }

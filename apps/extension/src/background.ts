@@ -147,12 +147,23 @@ async function maybeShowPanel(tabId: number) {
 
 // --- API -----------------------------------------------------------------------
 
+/** A random id for this browser profile, so the server can tell a new device from a known one. Not a secret. */
+let deviceIdCache: string | undefined;
+async function deviceId(): Promise<string> {
+  if (deviceIdCache) return deviceIdCache;
+  const got = (await chrome.storage.local.get("deviceId")).deviceId as string | undefined;
+  if (got && /^[A-Za-z0-9_-]{16,64}$/.test(got)) return (deviceIdCache = got);
+  const id = toB64url(crypto.getRandomValues(new Uint8Array(16)));
+  await chrome.storage.local.set({ deviceId: id });
+  return (deviceIdCache = id);
+}
+
 async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
   const { serverUrl } = await settings();
   if (!serverUrl) throw new Error("Set your xVault server URL in the extension options first.");
   const res = await fetch(serverUrl + path, {
     method,
-    headers: { "Content-Type": "application/json", ...(session ? { Authorization: `Bearer ${session.token}` } : {}) },
+    headers: { "Content-Type": "application/json", "X-XVault-Client": "extension", "X-XVault-Device": await deviceId(), ...(session ? { Authorization: `Bearer ${session.token}` } : {}) },
     body: body === undefined ? undefined : JSON.stringify(body),
     credentials: "omit",
     cache: "no-store",
@@ -216,7 +227,9 @@ function matchesFor(pageUrl: string | undefined) {
     const p = decrypt(rec);
     if (p?.type === "login" && (p.urls ?? []).some((u) => urlMatches(u, pageUrl))) out.push({ rec, item: p });
   }
-  return out;
+  // Most recently used first (the one you use is the one offered first), then by name.
+  const used = (r: ItemRecord) => (r.last_used_at ? Date.parse(r.last_used_at) : 0);
+  return out.sort((a, b) => used(b.rec) - used(a.rec) || a.item.name.localeCompare(b.item.name));
 }
 
 // --- lock / unlock -------------------------------------------------------------
@@ -302,6 +315,14 @@ async function fillTab(tabId: number, frameId: number, frameUrl: string, topUrl:
   const cmd: ContentCommand = { type: "fill", username: p.fields?.username, password: p.fields?.password, totp };
   await chrome.tabs.sendMessage(tabId, cmd, { frameId });
   lastFill.set(tabId, { itemId: rec.id, site: siteOf(topUrl)!, until: Date.now() + 120_000 });
+  markUsed(rec.id);
+}
+
+/** Records "last used" on the server and locally, so the most used logins come first. */
+function markUsed(id: string) {
+  const rec = items.find((i) => i.id === id);
+  if (rec) rec.last_used_at = new Date().toISOString();
+  api("POST", `/api/items/${id}/used`).catch(() => {});
 }
 
 async function activeTab() {
@@ -435,7 +456,7 @@ async function handlePage(msg: PageRequest, sender: chrome.runtime.MessageSender
       if (!session) return { locked: true, site: pt.site, items: [] };
       await sync().catch(() => {});
       const list = matchesFor(tab.url).map((x) => summarize(x.rec, x.item));
-      list.sort((x, y) => Number(x.archived) - Number(y.archived) || x.name.localeCompare(y.name)); // archived last
+      list.sort((x, y) => Number(x.archived) - Number(y.archived)); // archived last, otherwise most recently used first
       return { locked: false, site: pt.site, items: list };
     }
     case "fillFromPanel": {
@@ -465,6 +486,7 @@ async function handlePage(msg: PageRequest, sender: chrome.runtime.MessageSender
     }
     case "scheduleClipboardClear":
       await chrome.alarms.create("clipboard", { delayInMinutes: CLIPBOARD_CLEAR_SECONDS / 60 });
+      if (msg.id && session) markUsed(msg.id);
       return null;
     case "openAndFill": {
       needUnlocked();

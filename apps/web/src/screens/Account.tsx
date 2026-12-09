@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { useMemo, useState } from "react";
-import { KeyRound } from "lucide-react";
+import { Fingerprint, KeyRound } from "lucide-react";
 import {
   DEFAULT_KDF, createAccount, deriveLogin, unlockWithWrapKey, recoveryAuthKey, unlockWithRecovery,
   rewrapForNewPassword, wipe, normalizeWords, randomBytes, type KdfParams,
 } from "@xvault/crypto";
 import { api, setToken } from "../lib/api";
+import { passkeysSupported, signInWithPasskey } from "../lib/passkey";
 import { estimateBits } from "../lib/strength";
 import { lastEmail, rememberEmail, type Session } from "../lib/session";
 import { AuthCard, Button, ErrorText, Field, Input, PasswordInput, cx, errMsg } from "../components/ui";
@@ -165,6 +166,7 @@ export function LoginScreen({ onSession, onRecover, onSignup }: { onSession: (s:
   const [email, setEmail] = useState(lastEmail());
   const [pw, setPw] = useState("");
   const [busy, setBusy] = useState(false);
+  const [pkBusy, setPkBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   return (
@@ -201,6 +203,24 @@ export function LoginScreen({ onSession, onRecover, onSignup }: { onSession: (s:
         <Button type="submit" className="w-full" loading={busy}>
           {busy ? "Unlocking…" : "Unlock"}
         </Button>
+        {passkeysSupported() && (
+          <Button type="button" variant="secondary" className="w-full" loading={pkBusy} onClick={async () => {
+            setPkBusy(true);
+            setError(null);
+            try {
+              const { res, account } = await signInWithPasskey();
+              setToken(res.token);
+              rememberEmail(res.account.email);
+              onSession({ token: res.token, isOwner: res.account.is_owner, account, wrappedAccountKey: res.account.wrapped_account_key });
+            } catch (err) {
+              setError(err instanceof DOMException && err.name === "NotAllowedError" ? "The passkey prompt was closed or timed out." : errMsg(err));
+            } finally {
+              setPkBusy(false);
+            }
+          }}>
+            <Fingerprint className="size-4" /> Unlock with a passkey
+          </Button>
+        )}
         <div className="flex justify-between">
           <Button type="button" variant="ghost" size="sm" onClick={onRecover}>
             <KeyRound className="size-4" /> Use recovery key

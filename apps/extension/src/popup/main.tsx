@@ -5,7 +5,7 @@ import { Archive, ArchiveRestore, ArrowLeft, Check, Trash2, ChevronsUpDown, Exte
 import { TEMPLATES, generatePassphrase, generatePassword, templateFor, type Item } from "@xvault/crypto";
 import { iconFor } from "../shared/icons";
 import { send, type ItemSummary, type Status, type WorkspaceSummary } from "../shared/messages";
-import { Button, CopyButton, ErrorText, Favicon, Field, Input, Logo, PasswordInput, copySecret, cx } from "../shared/ui";
+import { Button, CopyButton, ErrorText, Favicon, Field, Input, ItemIdContext, Logo, PasswordInput, copySecret, cx } from "../shared/ui";
 import { usePrivacyScreen } from "../shared/privacy";
 import { SlideToConfirm } from "../shared/SlideToConfirm";
 import "../shared/styles.css";
@@ -330,6 +330,7 @@ function ItemDetail({ id, canFill, onBack }: { id: string; canFill: boolean; onB
   const t = templateFor(item.type);
   const defs = t.fields.filter((f) => item.fields?.[f.key]);
   return (
+    <ItemIdContext.Provider value={id}>
     <Shell header={<BackHeader onBack={onBack} title={item.name} />}>
       <div className="space-y-3 p-4">
         <div className="flex items-center gap-3">
@@ -387,6 +388,7 @@ function ItemDetail({ id, canFill, onBack }: { id: string; canFill: boolean; onB
         )}
       </div>
     </Shell>
+    </ItemIdContext.Provider>
   );
 }
 

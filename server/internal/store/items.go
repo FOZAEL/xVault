@@ -20,13 +20,14 @@ type Item struct {
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
 	DeletedAt      *time.Time
+	LastUsedAt     *time.Time
 }
 
-const itemCols = `id, workspace_id, key_version, wrapped_item_key, data, revision, created_at, updated_at, deleted_at`
+const itemCols = `id, workspace_id, key_version, wrapped_item_key, data, revision, created_at, updated_at, deleted_at, last_used_at`
 
 func scanItem(row pgx.Row) (*Item, error) {
 	var it Item
-	err := row.Scan(&it.ID, &it.WorkspaceID, &it.KeyVersion, &it.WrappedItemKey, &it.Data, &it.Revision, &it.CreatedAt, &it.UpdatedAt, &it.DeletedAt)
+	err := row.Scan(&it.ID, &it.WorkspaceID, &it.KeyVersion, &it.WrappedItemKey, &it.Data, &it.Revision, &it.CreatedAt, &it.UpdatedAt, &it.DeletedAt, &it.LastUsedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -49,6 +50,12 @@ func (s *Store) ItemsForUser(ctx context.Context, userID string) ([]Item, error)
 		out = append(out, *it)
 	}
 	return out, rows.Err()
+}
+
+// TouchItem records that an item was just used (copied or filled).
+func (s *Store) TouchItem(ctx context.Context, id string) error {
+	_, err := s.DB.Exec(ctx, `UPDATE items SET last_used_at=now() WHERE id=$1`, id)
+	return err
 }
 
 func (s *Store) GetItem(ctx context.Context, id string) (*Item, error) {

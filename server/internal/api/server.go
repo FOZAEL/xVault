@@ -29,6 +29,18 @@ type Config struct {
 	SetupToken string
 	Version    string
 	DataDir    string
+
+	// Alerts (optional): an ntfy topic URL and/or a webhook (JSON POST; works with Discord, Slack-style relays, n8n...).
+	AlertNtfy      string
+	AlertNtfyToken string
+	AlertWebhook   string
+	AlertEvents    []string
+	// PublicName names this server in alerts (its domain).
+	PublicName string
+
+	// Scheduled backups into DataDir/backups; 0 turns them off.
+	BackupInterval time.Duration
+	BackupKeep     int
 }
 
 type Server struct {
@@ -63,12 +75,25 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/accounts/logout", s.unsealed(s.auth(true, s.logout)))
 	m.HandleFunc("GET /api/accounts/me", s.unsealed(s.auth(false, s.me)))
 
+	m.HandleFunc("GET /api/pwned/{prefix}", s.unsealed(s.limit("pwned", 600, s.auth(false, s.pwnedRange))))
+	m.HandleFunc("GET /api/passkeys", s.unsealed(s.auth(false, s.listPasskeys)))
+	m.HandleFunc("POST /api/passkeys/register/begin", s.unsealed(s.limit("passkey-reg", 20, s.auth(false, s.passkeyRegisterBegin))))
+	m.HandleFunc("POST /api/passkeys/register/finish", s.unsealed(s.limit("passkey-reg", 20, s.auth(false, s.passkeyRegisterFinish))))
+	m.HandleFunc("DELETE /api/passkeys/{id}", s.unsealed(s.auth(false, s.deletePasskey)))
+	m.HandleFunc("POST /api/passkeys/login/begin", s.unsealed(s.limit("passkey-login", 30, s.passkeyLoginBegin)))
+	m.HandleFunc("POST /api/passkeys/login/finish", s.unsealed(s.limit("login", 10, s.passkeyLoginFinish)))
+	m.HandleFunc("GET /api/audit", s.unsealed(s.auth(false, s.listAudit)))
+	m.HandleFunc("POST /api/audit/test-alert", s.unsealed(s.limit("alert", 5, s.auth(false, s.testAlert))))
+	m.HandleFunc("GET /api/backups", s.unsealed(s.auth(false, s.getBackups)))
+	m.HandleFunc("POST /api/backups", s.unsealed(s.limit("backup", 6, s.auth(false, s.createBackup))))
+	m.HandleFunc("GET /api/backups/{name}", s.unsealed(s.auth(false, s.downloadBackup)))
 	m.HandleFunc("GET /api/sync", s.unsealed(s.auth(false, s.sync)))
 	m.HandleFunc("POST /api/items", s.unsealed(s.auth(false, s.createItem)))
 	m.HandleFunc("PUT /api/items/{id}", s.unsealed(s.auth(false, s.updateItem)))
 	m.HandleFunc("DELETE /api/items/{id}", s.unsealed(s.auth(false, s.deleteItem)))
 	m.HandleFunc("POST /api/items/{id}/restore", s.unsealed(s.auth(false, s.restoreItem)))
 	m.HandleFunc("DELETE /api/items/{id}/permanent", s.unsealed(s.auth(false, s.purgeItem)))
+	m.HandleFunc("POST /api/items/{id}/used", s.unsealed(s.limit("used", 600, s.auth(false, s.touchItem))))
 	m.HandleFunc("GET /api/items/{id}/versions", s.unsealed(s.auth(false, s.itemVersions)))
 	m.HandleFunc("POST /api/items/{id}/move", s.unsealed(s.auth(false, s.moveItem)))
 	m.HandleFunc("POST /api/workspaces", s.unsealed(s.auth(false, s.createWorkspace)))

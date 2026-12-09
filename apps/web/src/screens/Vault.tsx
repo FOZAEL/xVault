@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlarmClock, Archive, FileUp, KeyRound, Layers, Lock, Plus, Search, Settings2, ShieldOff, Star, Trash2, UserCog } from "lucide-react";
+import { AlarmClock, Archive, ArrowDownUp, FileUp, ShieldAlert, ShieldCheck, Tag, KeyRound, Layers, Lock, Plus, Search, Settings2, ShieldOff, Star, Trash2, UserCog } from "lucide-react";
 import {
   TEMPLATES, decryptItem, encryptItem, uuidv7, expiryState, searchText, templateFor, randomBytes, toB64url, fromB64url,
-  encryptAttachment, decryptAttachment, MAX_ATTACHMENT, wipe, refreshWorkspaces,
+  encryptAttachment, decryptAttachment, MAX_ATTACHMENT, wipe, refreshWorkspaces, auditVault, visibleIssues, secretTag,
+  type HealthIssue, type HealthKind,
   type Item, type ItemRecord, type UnlockedWorkspace,
 } from "@xvault/crypto";
 import { api } from "../lib/api";
@@ -13,14 +14,26 @@ import type { Session } from "../lib/session";
 import { ItemEditor } from "../components/ItemEditor";
 import { ItemIcon, ItemView, ExpiryBadge, type Row } from "../components/ItemView";
 import { HistoryModal, PasswordModal, RepromptModal, SealModal, TypePicker } from "../components/VaultModals";
-import { Button, ErrorText, Input, Logo, Spinner, cx, errMsg } from "../components/ui";
+import { Button, CopiedContext, ErrorText, Input, Logo, Spinner, cx, errMsg } from "../components/ui";
 import { ImportModal } from "../components/ImportModal";
+import { SecurityPage } from "../components/SecurityPage";
+import { HEALTH_LABEL, HEALTH_ORDER, HealthSummary, ItemHealth, checkBreaches } from "../components/Health";
 import { MoveModal, NewWorkspaceModal, WorkspaceSettings, WorkspaceSwitcher } from "../components/Workspaces";
 
-type Filter = { kind: "all" } | { kind: "favorites" } | { kind: "expiring" } | { kind: "trash" } | { kind: "archived" } | { kind: "type"; type: string };
+type Filter = { kind: "all" } | { kind: "favorites" } | { kind: "expiring" } | { kind: "trash" } | { kind: "archived" } | { kind: "type"; type: string } | { kind: "tag"; tag: string } | { kind: "health"; sub?: HealthKind };
+type Sort = "name" | "used" | "updated" | "created";
+const SORTS: { id: Sort; label: string }[] = [
+  { id: "name", label: "Name" },
+  { id: "used", label: "Last used" },
+  { id: "updated", label: "Recently changed" },
+  { id: "created", label: "Recently added" },
+];
+const SORT_KEY = "xv.sort";
 
 const AUTO_LOCK_MS = 15 * 60 * 1000;
-const sameFilter = (a: Filter, b: Filter) => a.kind === b.kind && (a.kind !== "type" || (b as { type: string }).type === a.type);
+const sameFilter = (a: Filter, b: Filter) =>
+  a.kind === b.kind && (a.kind !== "health" || (b as { sub?: string }).sub === a.sub) && (a.kind !== "type" || (b as { type: string }).type === a.type) && (a.kind !== "tag" || (b as { tag: string }).tag === a.tag);
+const time = (s?: string | null) => (s ? Date.parse(s) : 0);
 
 export function VaultScreen({ session, onLock, onSealed }: { session: Session; onLock: () => void; onSealed: () => void }) {
   const [workspaces, setWorkspaces] = useState<UnlockedWorkspace[]>(session.account.workspaces);
@@ -31,6 +44,12 @@ export function VaultScreen({ session, onLock, onSealed }: { session: Session; o
   const [rows, setRows] = useState<Row[] | null>(null);
   const [filter, setFilter] = useState<Filter>({ kind: "all" });
   const [query, setQuery] = useState("");
+  const [page, setPage] = useState<"vault" | "security">("vault");
+  const [sort, setSortState] = useState<Sort>(() => (SORTS.some((x) => x.id === localStorage.getItem(SORT_KEY)) ? (localStorage.getItem(SORT_KEY) as Sort) : "name"));
+  const setSort = (s: Sort) => {
+    setSortState(s);
+    localStorage.setItem(SORT_KEY, s);
+  };
   const [selected, setSelected] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ id: string | null; draft: Item } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -92,9 +111,33 @@ export function VaultScreen({ session, onLock, onSealed }: { session: Session; o
   const live = useMemo(() => wsRows.filter((r) => !r.rec.deleted_at), [wsRows]);
   const active = useMemo(() => live.filter((r) => !r.plain?.archived), [live]);
 
+  // Vault health: checked across every workspace (a password reused in two workspaces is still reused).
+  const [breaches, setBreaches] = useState<HealthIssue[]>([]);
+  const [breachAt, setBreachAt] = useState<Date | null>(null);
+  const issues = useMemo(() => {
+    const all = (rows ?? []).filter((r) => r.plain && !r.rec.deleted_at);
+    const map = new Map(all.map((r) => [r.rec.id, r.plain!]));
+    const found = auditVault(all.map((r) => ({ id: r.rec.id, item: r.plain!, createdAt: r.rec.created_at })));
+    // A breach result only stands while the item still has the password that was checked.
+    const fresh = breaches.filter((b) => {
+      const pw = map.get(b.itemId)?.fields?.password;
+      return pw && b.key === `breached:${secretTag(pw)}`;
+    });
+    const ids = new Set(wsRows.map((r) => r.rec.id));
+    return visibleIssues([...fresh, ...found], map).filter((i) => ids.has(i.itemId));
+  }, [rows, wsRows, breaches]);
+  const issuesFor = useMemo(() => {
+    const m = new Map<string, HealthIssue[]>();
+    for (const i of issues) m.set(i.itemId, [...(m.get(i.itemId) ?? []), i]);
+    for (const l of m.values()) l.sort((a, b) => HEALTH_ORDER.indexOf(a.kind) - HEALTH_ORDER.indexOf(b.kind));
+    return m;
+  }, [issues]);
+
   const counts = useMemo(() => {
     const byType: Record<string, number> = {};
+    const byTag = new Map<string, number>();
     for (const r of active) if (r.plain) byType[r.plain.type] = (byType[r.plain.type] ?? 0) + 1;
+    for (const r of live) for (const t of r.plain?.tags ?? []) byTag.set(t, (byTag.get(t) ?? 0) + 1);
     return {
       all: active.length,
       favorites: active.filter((r) => r.plain?.favorite).length,
@@ -102,6 +145,7 @@ export function VaultScreen({ session, onLock, onSealed }: { session: Session; o
       archived: live.length - active.length,
       trash: wsRows.length - live.length,
       byType,
+      tags: [...byTag.entries()].sort((a, b) => a[0].localeCompare(b[0])),
     };
   }, [active, live, wsRows]);
 
@@ -110,18 +154,26 @@ export function VaultScreen({ session, onLock, onSealed }: { session: Session; o
     // Archived items stay out of the lists, but a search finds them (except in Trash).
     const base = filter.kind === "trash" ? wsRows.filter((r) => r.rec.deleted_at)
       : filter.kind === "archived" ? live.filter((r) => r.plain?.archived)
-      : q ? live : active;
+      : q || filter.kind === "tag" || filter.kind === "health" ? live : active;
     return base
       .filter((r) => {
         if (!r.plain) return filter.kind === "all" || filter.kind === "trash";
         if (filter.kind === "favorites") return !!r.plain.favorite;
         if (filter.kind === "expiring") return !!expiryState(r.plain);
         if (filter.kind === "type") return r.plain.type === filter.type;
+        if (filter.kind === "tag") return !!r.plain.tags?.includes(filter.tag);
+        if (filter.kind === "health") return (issuesFor.get(r.rec.id) ?? []).some((i) => !filter.sub || i.kind === filter.sub);
         return true;
       })
       .filter((r) => !q || (r.plain && searchText(r.plain).includes(q)))
-      .sort((a, b) => (a.plain?.name ?? "").localeCompare(b.plain?.name ?? ""));
-  }, [wsRows, live, active, filter, query]);
+      .sort((a, b) => {
+        const byName = (a.plain?.name ?? "").localeCompare(b.plain?.name ?? "");
+        if (sort === "used") return time(b.rec.last_used_at) - time(a.rec.last_used_at) || byName;
+        if (sort === "updated") return time(b.rec.updated_at) - time(a.rec.updated_at) || byName;
+        if (sort === "created") return time(b.rec.created_at) - time(a.rec.created_at) || byName;
+        return byName;
+      });
+  }, [wsRows, live, active, filter, query, sort, issuesFor]);
 
   const current = wsRows.find((r) => r.rec.id === selected) ?? null;
 
@@ -186,13 +238,14 @@ export function VaultScreen({ session, onLock, onSealed }: { session: Session; o
     <button
       key={label}
       onClick={() => {
+        setPage("vault");
         setFilter(f);
         setSelected(null);
         setEditing(null);
       }}
       className={cx(
         "flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm",
-        sameFilter(filter, f)
+        page === "vault" && sameFilter(filter, f)
           ? "bg-zinc-100 font-medium text-zinc-900 dark:bg-zinc-800 dark:text-white"
           : "text-zinc-600 hover:bg-zinc-50 dark:text-zinc-400 dark:hover:bg-zinc-800/50",
       )}
@@ -226,15 +279,21 @@ export function VaultScreen({ session, onLock, onSealed }: { session: Session; o
           {navBtn({ kind: "all" }, "All items", Layers, counts.all)}
           {navBtn({ kind: "favorites" }, "Favorites", Star, counts.favorites)}
           {navBtn({ kind: "expiring" }, "Expiring soon", AlarmClock, counts.expiring, "warn")}
+          {navBtn({ kind: "health" }, "Health", issuesFor.size ? ShieldAlert : ShieldCheck, issuesFor.size, "warn")}
           {counts.archived > 0 && navBtn({ kind: "archived" }, "Archive", Archive, counts.archived)}
           {navBtn({ kind: "trash" }, "Trash", Trash2, counts.trash)}
           {usedTypes.length > 0 && <div className="px-2 pb-1 pt-4 text-xs font-medium uppercase tracking-wider text-zinc-400">Types</div>}
           {usedTypes.map((t) => navBtn({ kind: "type", type: t.type }, t.plural, iconFor(t.type), counts.byType[t.type]))}
+          {counts.tags.length > 0 && <div className="px-2 pb-1 pt-4 text-xs font-medium uppercase tracking-wider text-zinc-400">Tags</div>}
+          {counts.tags.map(([tag, n]) => navBtn({ kind: "tag", tag }, tag, Tag, n))}
         </nav>
         <div className="mt-auto space-y-0.5 border-t border-zinc-200 pt-3 dark:border-zinc-800">
           <div className="truncate px-2 pb-2 text-xs text-zinc-500">{session.account.email}</div>
           <Button variant="ghost" size="sm" className="w-full justify-start" onClick={() => setModal("import")}>
             <FileUp className="size-4" /> Import passwords
+          </Button>
+          <Button variant="ghost" size="sm" className={cx("w-full justify-start", page === "security" && "bg-zinc-100 dark:bg-zinc-800")} onClick={() => setPage(page === "security" ? "vault" : "security")}>
+            <ShieldCheck className="size-4" /> Security
           </Button>
           <Button variant="ghost" size="sm" className="w-full justify-start" onClick={() => setModal("password")}>
             <UserCog className="size-4" /> Change password
@@ -250,6 +309,7 @@ export function VaultScreen({ session, onLock, onSealed }: { session: Session; o
         </div>
       </aside>
 
+      {page === "security" ? <SecurityPage session={session} onBack={() => setPage("vault")} /> : <>
       <section className="flex w-80 shrink-0 flex-col border-r border-zinc-200 dark:border-zinc-800">
         <div className="flex gap-2 p-3">
           <div className="relative flex-1">
@@ -261,6 +321,17 @@ export function VaultScreen({ session, onLock, onSealed }: { session: Session; o
               <Plus className="size-4" />
             </Button>
           )}
+        </div>
+        <div className="flex items-center justify-between px-4 pb-1 text-xs text-zinc-500">
+          <span className="tabular-nums">{rows ? `${visible.length} item${visible.length === 1 ? "" : "s"}` : ""}</span>
+          <label className="inline-flex items-center gap-1.5">
+            <ArrowDownUp className="size-3.5" />
+            <span className="sr-only">Sort by</span>
+            <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="Sort by"
+              className="cursor-pointer rounded bg-transparent py-0.5 pr-1 text-xs text-zinc-600 outline-none hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100">
+              {SORTS.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+            </select>
+          </label>
         </div>
         <div className="flex-1 overflow-y-auto px-2 pb-3">
           {!rows && <Spinner label="Decrypting…" />}
@@ -287,7 +358,9 @@ export function VaultScreen({ session, onLock, onSealed }: { session: Session; o
                 <ItemIcon type={r.plain?.type} />
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-sm font-medium">{r.plain?.name || (r.plain ? "Untitled" : "Unreadable item")}</div>
-                  <div className="truncate text-xs text-zinc-500">{sub || t?.label}</div>
+                  <div className="truncate text-xs text-zinc-500">
+                    {filter.kind === "health" ? (issuesFor.get(r.rec.id) ?? []).filter((i) => !filter.sub || i.kind === filter.sub).map((i) => HEALTH_LABEL[i.kind].title).join(" · ") : sub || t?.label}
+                  </div>
                 </div>
                 {r.plain && expiryState(r.plain) && <AlarmClock className="size-3.5 text-amber-500" />}
                 {r.plain?.favorite && <Star className="size-3.5 fill-amber-400 text-amber-400" />}
@@ -300,8 +373,17 @@ export function VaultScreen({ session, onLock, onSealed }: { session: Session; o
       <main className="min-w-0 flex-1 overflow-y-auto">
         <ErrorText error={error} />
         {editing ? (
-          <ItemEditor key={editing.id ?? "new"} initial={editing.draft} isNew={!editing.id} onCancel={() => setEditing(null)} onSave={(d) => saveItem(editing.id, d)} />
+          <ItemEditor key={editing.id ?? "new"} allTags={counts.tags.map(([t]) => t)} initial={editing.draft} isNew={!editing.id} onCancel={() => setEditing(null)} onSave={(d) => saveItem(editing.id, d)} />
         ) : current ? (
+          <>
+          <ItemHealth key={"h" + current.rec.id} issues={issuesFor.get(current.rec.id) ?? []} canWrite={canWrite && !current.rec.deleted_at} onDismiss={async (key) => {
+            if (current.plain) await saveItem(current.rec.id, { ...current.plain, health_ignore: [...(current.plain.health_ignore ?? []), key] });
+          }} />
+          <CopiedContext.Provider value={() => {
+            const id = current.rec.id;
+            api.touchItem(id).catch(() => {});
+            setRows((rs) => rs?.map((x) => (x.rec.id === id ? { ...x, rec: { ...x.rec, last_used_at: new Date().toISOString() } } : x)) ?? rs);
+          }}>
           <ItemView
             key={current.rec.id}
             row={current}
@@ -330,10 +412,21 @@ export function VaultScreen({ session, onLock, onSealed }: { session: Session; o
             onDownload={download}
             onRemoveAttachment={removeAttachment}
           />
+          </CopiedContext.Provider>
+          </>
+        ) : filter.kind === "health" ? (
+          <HealthSummary issues={issues} breachChecked={breachAt}
+            onPick={(sub) => setFilter({ kind: "health", sub })}
+            onCheck={async () => {
+              const found = await checkBreaches((rows ?? []).filter((r) => !r.rec.deleted_at), () => {});
+              setBreaches(found);
+              setBreachAt(new Date());
+            }} />
         ) : (
           <EmptyState expiring={live.filter((r) => r.plain && expiryState(r.plain))} onOpen={setSelected} />
         )}
       </main>
+      </>}
 
       {modal === "new" && (
         <TypePicker

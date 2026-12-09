@@ -379,6 +379,7 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 	}
 	u.IsOwner = isOwner
 	s.log.Info("account created", "owner", isOwner)
+	s.seeDevice(r, u.ID)
 	s.respondSession(w, r, keys, u, "full", http.StatusCreated)
 }
 
@@ -429,9 +430,12 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	}
 	if !s.checkAuthKey(keys, u, req.AuthKey) {
 		s.log.Warn("failed login", "ip", s.clientIP(r))
+		s.failedLogin(r, u.ID)
 		writeErr(w, http.StatusUnauthorized, "bad_credentials", "email or master password is wrong")
 		return
 	}
+	s.audit(r, u.ID, evLogin, "")
+	s.seeDevice(r, u.ID)
 	s.respondSession(w, r, keys, u, "full", http.StatusOK)
 }
 
@@ -480,6 +484,7 @@ func (s *Server) recover(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.log.Warn("account recovery session issued", "ip", s.clientIP(r))
+	s.audit(r, u.ID, evRecovery, "")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"token": tok, "expires_at": exp, "account": b, "recovery_wrapped_account_key": string(rwak),
 	})
@@ -529,6 +534,7 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.log.Warn("master password changed", "via", sess.Kind)
+	s.audit(r, u.ID, evPasswordChanged, map[string]string{"recovery": "using the recovery words", "full": ""}[sess.Kind])
 	u.WrappedAccountKey = wak
 	s.respondSession(w, r, keys, u, "full", http.StatusOK)
 }

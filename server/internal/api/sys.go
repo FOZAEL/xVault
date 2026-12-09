@@ -2,7 +2,9 @@
 package api
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"net/http"
 
 	"github.com/FOZAEL/xVault/server/internal/seal"
@@ -47,6 +49,7 @@ func (s *Server) sysInit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.log.Warn("server initialized; unseal shares were returned to the client once", "shares", req.Shares, "threshold", req.Threshold)
+	s.audit(r, "", evInitialized, fmt.Sprintf("%d shares, %d needed to unseal", req.Shares, req.Threshold))
 	writeJSON(w, http.StatusOK, map[string]any{"shares": shares, "threshold": req.Threshold})
 }
 
@@ -70,12 +73,15 @@ func (s *Server) sysUnseal(w http.ResponseWriter, r *http.Request) {
 	case err == nil:
 		if !st.Sealed {
 			s.log.Warn("server unsealed")
+			s.audit(r, "", evUnsealed, "")
+			s.FinishRestore(context.WithoutCancel(r.Context()))
 		}
 		writeJSON(w, http.StatusOK, st)
 	case errors.Is(err, seal.ErrStaleKey):
 		writeJSON(w, http.StatusConflict, map[string]any{"code": "stale_key", "error": err.Error(), "status": st})
 	case errors.Is(err, seal.ErrBadShare), errors.Is(err, seal.ErrDuplicateShare), errors.Is(err, seal.ErrWrongShares):
 		s.log.Warn("unseal share rejected", "reason", err.Error(), "ip", s.clientIP(r))
+		s.audit(r, "", evUnsealFailed, err.Error())
 		writeJSON(w, http.StatusBadRequest, map[string]any{"code": "bad_share", "error": err.Error(), "status": st})
 	case errors.Is(err, seal.ErrUnsealed), errors.Is(err, seal.ErrNotInitialized):
 		writeJSON(w, http.StatusConflict, map[string]any{"code": "state", "error": err.Error(), "status": st})
@@ -112,5 +118,6 @@ func (s *Server) sysSeal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.log.Warn("server sealed by owner", "ip", s.clientIP(r))
+	s.audit(r, u.ID, evSealed, "")
 	writeJSON(w, http.StatusOK, s.seal.Status())
 }

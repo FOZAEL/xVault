@@ -139,6 +139,7 @@ export function ItemView({
             <ExpiryBadge item={p} />
             {p.vault_only && <Badge>Vault only</Badge>}
             {p.archived && <Badge>Archived</Badge>}
+            {p.tags?.map((t) => <Badge key={t}>#{t}</Badge>)}
           </div>
         </div>
         <div className="flex gap-1">

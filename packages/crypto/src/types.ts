@@ -68,6 +68,8 @@ export interface ItemRecord {
   created_at: string;
   updated_at: string;
   deleted_at?: string | null;
+  /** When the item was last copied or filled (server metadata, not encrypted). */
+  last_used_at?: string | null;
 }
 
 export interface WorkspaceMeta {

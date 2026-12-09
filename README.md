@@ -34,6 +34,11 @@ vault: after every restart it holds no keys until you unseal it with a quorum of
 | **14 item types** | Login, API key, secret, SSH key, PGP key, certificate, database, server, crypto wallet, card, identity, Wi-Fi, secure note and recovery codes, plus custom fields. |
 | **Built for developers** | TOTP codes, expiry reminders for keys and certificates, `.env` export, version and password history, and encrypted attachments up to 100 MB. |
 | **Workspaces** | Personal and shared workspaces with signed membership, safety numbers to verify people, roles, and key rotation when someone is removed. |
+| **Passkey unlock** | Unlock with a YubiKey, Windows Hello, Touch ID or a phone. The passkey's PRF secret wraps your account key, so the server checks who you are but still cannot open the vault. |
+| **Vault health** | Weak, reused, old and breached passwords (Have I Been Pwned, k-anonymity through your server), weak SSH keys (DSA, short RSA, no passphrase) and anything expiring. Warnings can be dismissed and come back when the secret changes. |
+| **Activity and alerts** | A hash-chained activity log of sign-ins, new devices, unseals, passkeys and backups, with alerts to your phone through ntfy or any webhook. |
+| **Encrypted backups** | Scheduled backups of the database and attachments, sealed with the server key so only your unseal shares open them, each read back after writing as a restore test. |
+| **Organize** | Tags, archive, vault-only items, and sorting by name, last used, recently changed or recently added. |
 | **Chrome extension** | Unlock, search, copy, TOTP, in-page fill for the page's own site, save and update prompts, and auto-lock. |
 | **Easy to host** | One Docker Compose file for Dokploy, plain Docker or Caddy. A read-only, distroless API behind nginx with a strict CSP. |
 
@@ -103,7 +108,13 @@ XVAULT_DOMAIN=vault.example.com docker compose -f docker-compose.yml -f docker-c
 | `POSTGRES_PASSWORD` | (required) | Database password |
 | `XVAULT_SETUP_TOKEN` | random, printed in the log | Token for first-run setup |
 | `XVAULT_SIGNUP_OPEN` | `false` | Let more people create accounts, for example for shared workspaces |
-| `XVAULT_DOMAIN` | | Domain for the Caddy override |
+| `XVAULT_DOMAIN` | | Your vault's domain. Pins passkeys to it, names the server in alerts, and is used by the Caddy override |
+| `XVAULT_ALERT_NTFY_URL` | | An ntfy topic URL (for example `https://ntfy.sh/your-secret-topic`) for phone alerts |
+| `XVAULT_ALERT_NTFY_TOKEN` | | Access token for a protected ntfy topic |
+| `XVAULT_ALERT_WEBHOOK` | | URL that gets a JSON POST for each alert (Discord webhooks work as is) |
+| `XVAULT_ALERT_EVENTS` | new device, repeated wrong passwords, recovery, password change, seal, unseal, passkey added, backup events | Comma-separated event kinds to alert on, or `all` |
+| `XVAULT_BACKUP_INTERVAL_HOURS` | `24` | Hours between backups into the api's `/data/backups`; `0` turns them off |
+| `XVAULT_BACKUP_KEEP` | `14` | How many backups to keep |
 | `XVAULT_HTTP_PORT` | `8080` | Host port for the local override |
 
 ## Chrome extension
@@ -160,7 +171,9 @@ Release. Tags with a suffix (`v0.2.0-beta.1`) become pre-releases.
 ## Status
 
 Milestones M0 to M4 are done: crypto, sealed server, web vault, all item types, workspaces and the Chrome
-extension. Next up are rekeying unseal shares, new recovery keys, two-factor sign-in and an audit log.
+extension, followed by passkey unlock, vault health, the activity log with alerts, encrypted backups and tags.
+Next up are storing passkeys for websites, a CLI that injects secrets into commands, rekeying unseal shares
+and new recovery keys.
 
 > [!WARNING]
 > The cryptography follows published designs and is tested against fixed vectors, but it has not had an

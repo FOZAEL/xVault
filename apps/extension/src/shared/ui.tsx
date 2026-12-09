@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { forwardRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
+import { createContext, forwardRef, useContext, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
 import { Check, Copy, Eye, EyeOff, Loader2 } from "lucide-react";
 
 export function cx(...c: (string | false | null | undefined)[]) {
@@ -84,9 +84,9 @@ export function Logo({ className }: { className?: string }) {
 }
 
 /** Copy a value; the background clears the clipboard after 30 s, even after the popup has closed. */
-export async function copySecret(value: string) {
+export async function copySecret(value: string, itemId?: string) {
   await navigator.clipboard.writeText(value);
-  chrome.runtime.sendMessage({ type: "scheduleClipboardClear" }).catch(() => {});
+  chrome.runtime.sendMessage({ type: "scheduleClipboardClear", id: itemId }).catch(() => {});
   window.setTimeout(async () => {
     try {
       if ((await navigator.clipboard.readText()) === value) await navigator.clipboard.writeText("");
@@ -96,13 +96,17 @@ export async function copySecret(value: string) {
   }, 30_000);
 }
 
+/** The item whose values a view copies, so copying records "last used". */
+export const ItemIdContext = createContext<string | undefined>(undefined);
+
 export function CopyButton({ value, label = "Copy" }: { value: string; label?: string }) {
   const [done, setDone] = useState(false);
+  const itemId = useContext(ItemIdContext);
   return (
     <button type="button" title={label} aria-label={label}
       onClick={async (e) => {
         e.stopPropagation();
-        await copySecret(value);
+        await copySecret(value, itemId);
         setDone(true);
         setTimeout(() => setDone(false), 1200);
       }}

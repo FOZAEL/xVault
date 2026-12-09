@@ -204,6 +204,8 @@ export interface Item {
   vault_only?: boolean;
   /** Archived: left out of the main lists, still found by search and still offered on its website. */
   archived?: boolean;
+  /** Vault health warnings dismissed for this item (HealthIssue.key values). */
+  health_ignore?: string[];
   /** Previous passwords of a login, newest first. */
   password_history?: { password: string; changed: string }[];
   /** M1 shape, read-only for compatibility. */

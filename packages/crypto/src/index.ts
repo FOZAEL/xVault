@@ -13,3 +13,5 @@ export * from "./attachment.js";
 export * from "./passphrase.js";
 export * from "./workspaces.js";
 export * from "./importers.js";
+export * from "./health.js";
+export * from "./passkey.js";
