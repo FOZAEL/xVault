@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { StrictMode, useCallback, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { ArrowLeft, Check, ChevronsUpDown, ExternalLink, KeyRound, Layers, Lock, Plus, RefreshCw, Search, Settings, Star, User, Users, Wand2 } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowLeft, Check, ChevronsUpDown, ExternalLink, KeyRound, Layers, Lock, Plus, RefreshCw, Search, Settings, Star, User, Users, Wand2 } from "lucide-react";
 import { TEMPLATES, generatePassphrase, generatePassword, templateFor, type Item } from "@xvault/crypto";
 import { iconFor } from "../shared/icons";
 import { send, type ItemSummary, type Status, type WorkspaceSummary } from "../shared/messages";
@@ -195,7 +195,7 @@ function ItemList({ data, ws, onWs, open }: { data: ListData; ws: string; onWs: 
   const suggested = useMemo(() => inWs.filter((i) => data.suggested.includes(i.id)), [data, inWs]);
   const results = useMemo(() => {
     const s = q.trim().toLowerCase();
-    const list = s ? inWs.filter((i) => `${i.name} ${i.subtitle} ${i.urls.join(" ")} ${i.workspace}`.toLowerCase().includes(s)) : inWs;
+    const list = s ? inWs.filter((i) => `${i.name} ${i.subtitle} ${i.urls.join(" ")} ${i.workspace}`.toLowerCase().includes(s)) : inWs.filter((i) => !i.archived); // archived: only found by search (and still offered on their site)
     return [...list].sort((a, b) => Number(b.favorite) - Number(a.favorite));
   }, [q, inWs]);
   return (
@@ -286,7 +286,7 @@ function Row({ item, onClick, fill, showWs }: { item: ItemSummary; onClick: () =
             {item.name}
             {item.favorite && <Star className="size-3 fill-amber-400 text-amber-400" />}
           </span>
-          <span className="block truncate text-xs text-zinc-500">{err || [item.subtitle || templateFor(item.type).label, showWs ? item.workspace : ""].filter(Boolean).join(" · ")}</span>
+          <span className="block truncate text-xs text-zinc-500">{err || [item.subtitle || templateFor(item.type).label, showWs ? item.workspace : "", item.archived ? "Archived" : ""].filter(Boolean).join(" · ")}</span>
         </span>
       </button>
       {item.canFill && item.urls.length > 0 && (
@@ -348,6 +348,14 @@ function ItemDetail({ id, canFill, onBack }: { id: string; canFill: boolean; onB
         </div>
         {item.notes && <p className="whitespace-pre-wrap rounded-xl bg-zinc-50 p-3 text-xs text-zinc-600 dark:bg-zinc-900 dark:text-zinc-300">{item.notes}</p>}
         <ErrorText>{error}</ErrorText>
+        <Button variant="secondary" className="w-full" onClick={async () => {
+          try {
+            await send({ type: "setArchived", id, archived: !summary.archived });
+            onBack();
+          } catch (e) {
+            setError(e instanceof Error ? e.message : String(e));
+          }
+        }}>{summary.archived ? <><ArchiveRestore className="size-4" /> Unarchive</> : <><Archive className="size-4" /> Archive</>}</Button>
         {canFill && summary.canFill && (
           <Button className="w-full" onClick={async () => {
             try {

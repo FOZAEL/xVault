@@ -82,7 +82,8 @@ function Save() {
         <p className="truncate text-xs text-zinc-500">{p.username || "No username"} on {p.site}</p>
         {error && <p className="pt-1 text-xs text-red-600">{error}</p>}
       </div>
-      <div className="flex justify-end gap-2 px-4 pb-3">
+      <div className="flex items-center justify-end gap-2 px-4 pb-3">
+        <button type="button" onClick={() => send({ type: "dismissSave", never: true })} className="mr-auto text-xs text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200">Never for this site</button>
         <Button size="sm" variant="ghost" onClick={() => send({ type: "dismissSave" })}>Not now</Button>
         <Button size="sm" loading={busy} onClick={async () => {
           setBusy(true);

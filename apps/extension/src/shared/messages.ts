@@ -18,6 +18,7 @@ export interface ItemSummary {
   subtitle: string;
   urls: string[];
   favorite: boolean;
+  archived: boolean;
   hasTotp: boolean;
   canFill: boolean;
 }
@@ -46,7 +47,8 @@ export type PageRequest =
   | { type: "closeMenu" }
   | { type: "pendingSave" }
   | { type: "confirmSave" }
-  | { type: "dismissSave" }
+  | { type: "dismissSave"; never?: boolean }
+  | { type: "setArchived"; id: string; archived: boolean }
   | { type: "addLogin"; name: string; url: string; username: string; password: string; workspaceId?: string }
   | { type: "sync" }
   | { type: "setPanelEnabled"; enabled: boolean }

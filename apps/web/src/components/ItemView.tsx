@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { useRef, useState } from "react";
-import { ArrowRightLeft, Download, FileDown, History, Paperclip, Pencil, RotateCcw, Star, Trash2, X } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowRightLeft, Download, FileDown, History, Paperclip, Pencil, RotateCcw, Star, Trash2, X } from "lucide-react";
 import {
   expiryState, itemExpiry, templateFor, toDotenv, type FieldDef, type Item, type ItemRecord,
 } from "@xvault/crypto";
@@ -86,7 +86,7 @@ function FieldRow({
 }
 
 export function ItemView({
-  row, canWrite, onEdit, onDelete, onRestore, onPurge, onFavorite, onHistory, onMove, onAttach, onDownload, onRemoveAttachment, reprompt,
+  row, canWrite, onEdit, onDelete, onRestore, onPurge, onFavorite, onArchive, onHistory, onMove, onAttach, onDownload, onRemoveAttachment, reprompt,
 }: {
   onMove?: () => void;
   row: Row;
@@ -96,6 +96,7 @@ export function ItemView({
   onRestore: () => Promise<void>;
   onPurge: () => Promise<void>;
   onFavorite: () => Promise<void>;
+  onArchive: () => Promise<void>;
   onHistory: () => void;
   onAttach: (f: File) => Promise<void>;
   onDownload: (id: string) => Promise<void>;
@@ -134,6 +135,7 @@ export function ItemView({
             {trashed && <Badge>In trash</Badge>}
             <ExpiryBadge item={p} />
             {p.vault_only && <Badge>Vault only</Badge>}
+            {p.archived && <Badge>Archived</Badge>}
           </div>
         </div>
         <div className="flex gap-1">
@@ -153,6 +155,12 @@ export function ItemView({
               <Button variant="ghost" size="sm" onClick={run("fav", onFavorite)} aria-label="Favorite" disabled={!canWrite}>
                 <Star className={cx("size-4", p.favorite && "fill-amber-400 text-amber-400")} />
               </Button>
+              {canWrite && (
+                <Button variant="ghost" size="sm" onClick={run("archive", onArchive)} loading={busy === "archive"}
+                  aria-label={p.archived ? "Unarchive" : "Archive"} title={p.archived ? "Unarchive (back to the main list)" : "Archive (hide from the main list; still filled on its site)"}>
+                  {p.archived ? <ArchiveRestore className="size-4" /> : <Archive className="size-4" />}
+                </Button>
+              )}
               <Button variant="ghost" size="sm" onClick={onHistory} aria-label="History" title="History">
                 <History className="size-4" />
               </Button>

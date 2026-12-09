@@ -42,7 +42,8 @@ const lastFill = new Map<number, { itemId: string; site: string; until: number }
 // "Open and fill": tabs xVault opened for a login, filled once its login form shows up.
 const openFill = new Map<number, { itemId: string; until: number }>();
 const CLIPBOARD_CLEAR_SECONDS = 30;
-const SITES_KEY = "xv.sites"; // hashes of saved sites, memory-only (storage.session); kept across lock so a locked panel knows when to appear
+const SITES_KEY = "xv.sites";
+const SAVE_SNOOZE_KEY = "xv.saveSnoozed"; // hashes of saved sites, memory-only (storage.session); kept across lock so a locked panel knows when to appear
 
 const pendingSaves = new Map<number, { site: string; url: string; username: string; password: string; existingId?: string; frameId: number }>();
 
@@ -202,6 +203,7 @@ function summarize(rec: ItemRecord, p: Item): ItemSummary {
     subtitle: (t.subtitle && p.fields?.[t.subtitle]) || "",
     urls: p.urls ?? [],
     favorite: !!p.favorite,
+    archived: !!p.archived,
     hasTotp: !!p.fields?.totp,
     canFill: p.type === "login" && !!(p.fields?.username || p.fields?.password),
   };
@@ -432,7 +434,9 @@ async function handlePage(msg: PageRequest, sender: chrome.runtime.MessageSender
       if (!tab?.url || !pt) throw new Error("This panel has expired.");
       if (!session) return { locked: true, site: pt.site, items: [] };
       await sync().catch(() => {});
-      return { locked: false, site: pt.site, items: matchesFor(tab.url).map((x) => summarize(x.rec, x.item)) };
+      const list = matchesFor(tab.url).map((x) => summarize(x.rec, x.item));
+      list.sort((x, y) => Number(x.archived) - Number(y.archived) || x.name.localeCompare(y.name)); // archived last
+      return { locked: false, site: pt.site, items: list };
     }
     case "fillFromPanel": {
       needUnlocked();
@@ -495,6 +499,16 @@ async function handlePage(msg: PageRequest, sender: chrome.runtime.MessageSender
       const p = tabId !== undefined ? pendingSaves.get(tabId) : undefined;
       if (tabId === undefined || !p) return null;
       pendingSaves.delete(tabId);
+      if (msg.type === "dismissSave") {
+        // "Not now": stop asking on this site until the browser restarts. "Never": stop for good.
+        const h = await siteHash(p.site);
+        const snoozed = ((await chrome.storage.session.get(SAVE_SNOOZE_KEY))[SAVE_SNOOZE_KEY] as string[] | undefined) ?? [];
+        await chrome.storage.session.set({ [SAVE_SNOOZE_KEY]: [...new Set([...snoozed, h])] });
+        if (msg.never) {
+          const never = ((await chrome.storage.local.get("saveNever")).saveNever as string[] | undefined) ?? [];
+          await chrome.storage.local.set({ saveNever: [...new Set([...never, h])] });
+        }
+      }
       chrome.tabs.sendMessage(tabId, { type: "hideSave" } satisfies ContentCommand, { frameId: 0 });
       if (msg.type === "dismissSave") return null;
       needUnlocked();
@@ -511,6 +525,17 @@ async function handlePage(msg: PageRequest, sender: chrome.runtime.MessageSender
       } else {
         await addLogin(p.site, new URL(p.url).origin, p.username, p.password);
       }
+      await sync(true);
+      return null;
+    }
+    case "setArchived": {
+      needUnlocked();
+      const rec = items.find((i) => i.id === msg.id);
+      const ws = rec && session!.account.workspaces.find((w) => w.id === rec.workspace_id);
+      const p = rec && decrypt(rec);
+      if (!rec || !ws || !p) throw new Error("Item not found");
+      if (ws.role === "viewer") throw new Error(`You can only view "${ws.meta.name}".`);
+      await api("PUT", `/api/items/${rec.id}`, { revision: rec.revision, ...encryptItem(ws, rec.id, { ...p, archived: msg.archived || undefined }, rec.wrapped_item_key) });
       await sync(true);
       return null;
     }
@@ -606,6 +631,12 @@ async function handleContent(msg: ContentRequest, sender: chrome.runtime.Message
       if (siteOf(sender.url) !== siteOf(sender.tab.url)) return null;
       const site = siteOf(sender.url);
       if (!site || !msg.password) return null;
+      {
+        const h = await siteHash(site);
+        const never = ((await chrome.storage.local.get("saveNever")).saveNever as string[] | undefined) ?? [];
+        const snoozed = ((await chrome.storage.session.get(SAVE_SNOOZE_KEY))[SAVE_SNOOZE_KEY] as string[] | undefined) ?? [];
+        if (never.includes(h) || snoozed.includes(h)) return null;
+      }
       await sync().catch(() => {});
       // A "vault only" login for this site and username: stay quiet rather than offer a second copy.
       const hidden = items.some((rec) => {

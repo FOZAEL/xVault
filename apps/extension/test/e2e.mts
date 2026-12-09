@@ -42,7 +42,9 @@ const user = `ext-${Date.now()}@example.test`;
 await call("POST", "/api/items", { id: itemId, workspace_id: ws.id, ...encryptItem(ws, itemId, { v: 2, type: "login", name: "Test site", fields: { username: user, password: "old-password-1" }, urls: [PAGE] }) }, login.token);
 const hiddenId = uuidv7();
 await call("POST", "/api/items", { id: hiddenId, workspace_id: ws.id, ...encryptItem(ws, hiddenId, { v: 2, type: "login", name: "Hidden site", vault_only: true, fields: { username: "hidden@example.test", password: "hidden-pw" }, urls: [PAGE] }) }, login.token);
-step("seeded a login for the test page (and a vault-only one)");
+const archivedId = uuidv7();
+await call("POST", "/api/items", { id: archivedId, workspace_id: ws.id, ...encryptItem(ws, archivedId, { v: 2, type: "login", name: "Archived site", archived: true, fields: { username: "old@example.test", password: "old-pw" }, urls: [PAGE] }) }, login.token);
+step("seeded a login for the test page (and a vault-only and an archived one)");
 
 // --- a login page ------------------------------------------------------------------
 const html = `<!doctype html><title>Login</title><form id=f onsubmit="event.preventDefault();document.title='submitted'">
@@ -118,6 +120,11 @@ try {
   step("unlocked from the popup, items listed");
   assert((await popup.getByText("Hidden site").count()) === 0, "vault-only item hidden from the extension");
   step("vault-only items are not shown in the extension");
+  assert((await popup.getByText("Archived site").count()) === 0, "archived item left out of the list");
+  await popup.getByPlaceholder("Search vault").fill("Archived site");
+  await popup.getByText("Archived site").first().waitFor();
+  await popup.getByPlaceholder("Search vault").fill("");
+  step("archived items: out of the list, found by search");
 
   // Any item type can be created from the popup.
   await popup.getByRole("button", { name: "Add item" }).click();
@@ -177,11 +184,12 @@ try {
     await p2.goto(PAGE);
     const panel = await frameOf(p2, "#panel");
     assert(panel, "panel shown on a login page with a saved login");
+    await panel.getByText("Archived site").waitFor();
     if (SHOTS) {
       await panel.getByText("Test site").waitFor();
       await p2.screenshot({ path: join(SHOTS, "panel.png"), clip: { x: 860, y: 0, width: 420, height: 180 } });
     }
-    await panel.getByRole("button", { name: "Fill" }).dispatchEvent("click");
+    await panel.getByRole("button", { name: "Fill" }).first().dispatchEvent("click");
     await p2.waitForFunction(() => (document.querySelector("#p") as HTMLInputElement).value !== "");
     assert((await p2.inputValue("#u")) === user, "panel filled the username");
     step("login panel appears and fills");
@@ -190,7 +198,7 @@ try {
     await p2.goto(PAGE + "/modal");
     const mpanel = await frameOf(p2, "#panel");
     assert(mpanel, "panel shown on the username step");
-    await mpanel.getByRole("button", { name: "Fill" }).dispatchEvent("click");
+    await mpanel.getByRole("button", { name: "Fill" }).first().dispatchEvent("click");
     await p2.waitForFunction(() => (document.querySelector("#mu") as HTMLInputElement)?.value !== "");
     assert((await p2.inputValue("#mu")) === user, "dialog username filled");
     assert((await p2.inputValue("#bgu")) === "" && (await p2.inputValue("#bgp")) === "", "covered form left alone");
@@ -253,12 +261,27 @@ try {
   assert(updated === "new-password-2", "password updated on the server");
   step("save prompt updated the password (old one kept in history)");
 
+  // "Never for this site" stops the prompt for good.
+  await page.fill("#p", "another-password-3");
+  await page.click("#go");
+  const save2 = await frameOf(page, "#save");
+  assert(save2, "prompt shown for a changed password");
+  await save2.getByRole("button", { name: "Never for this site" }).dispatchEvent("click").catch((e: Error) => {
+    if (!/detached/i.test(e.message)) throw e;
+  });
+  await page.waitForTimeout(500);
+  await page.fill("#p", "yet-another-4");
+  await page.click("#go");
+  await page.waitForTimeout(1500);
+  assert(!page.frames().some((fr) => fr.url().includes("frame.html#save")), "no prompt after Never");
+  step("save prompt: Never for this site is remembered");
+
   // Lock wipes the session.
   await send({ type: "lock" });
   const after = await send({ type: "status" });
   assert(after.data.locked, "locked");
   const sess = await sw.evaluate(() => chrome.storage.session.get(null));
-  assert(Object.keys(sess).every((k) => k === "xv.sites"), "keys wiped from session storage (only site hashes kept for the locked panel)");
+  assert(Object.keys(sess).every((k) => k === "xv.sites" || k === "xv.saveSnoozed"), "keys wiped from session storage (only site hashes kept)");
   step("lock clears the session");
 
   // Locked: the panel still appears on a site with a saved login and offers Unlock.
@@ -282,7 +305,7 @@ try {
   step("menu shows locked state when locked");
   console.log("\nAll extension checks passed.");
 } finally {
-  for (const id of [itemId, hiddenId, ...createdIds]) {
+  for (const id of [itemId, hiddenId, archivedId, ...createdIds]) {
     await call("DELETE", `/api/items/${id}`, undefined, login.token).catch(() => {});
     await call("DELETE", `/api/items/${id}/permanent`, undefined, login.token).catch(() => {});
   }

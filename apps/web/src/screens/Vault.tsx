@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlarmClock, FileUp, KeyRound, Layers, Lock, Plus, Search, Settings2, ShieldOff, Star, Trash2, UserCog } from "lucide-react";
+import { AlarmClock, Archive, FileUp, KeyRound, Layers, Lock, Plus, Search, Settings2, ShieldOff, Star, Trash2, UserCog } from "lucide-react";
 import {
   TEMPLATES, decryptItem, encryptItem, uuidv7, expiryState, searchText, templateFor, randomBytes, toB64url, fromB64url,
   encryptAttachment, decryptAttachment, MAX_ATTACHMENT, wipe, refreshWorkspaces,
@@ -17,7 +17,7 @@ import { Button, ErrorText, Input, Logo, Spinner, cx, errMsg } from "../componen
 import { ImportModal } from "../components/ImportModal";
 import { MoveModal, NewWorkspaceModal, WorkspaceSettings, WorkspaceSwitcher } from "../components/Workspaces";
 
-type Filter = { kind: "all" } | { kind: "favorites" } | { kind: "expiring" } | { kind: "trash" } | { kind: "type"; type: string };
+type Filter = { kind: "all" } | { kind: "favorites" } | { kind: "expiring" } | { kind: "trash" } | { kind: "archived" } | { kind: "type"; type: string };
 
 const AUTO_LOCK_MS = 15 * 60 * 1000;
 const sameFilter = (a: Filter, b: Filter) => a.kind === b.kind && (a.kind !== "type" || (b as { type: string }).type === a.type);
@@ -90,22 +90,27 @@ export function VaultScreen({ session, onLock, onSealed }: { session: Session; o
 
   const wsRows = useMemo(() => (rows ?? []).filter((r) => r.rec.workspace_id === wsId), [rows, wsId]);
   const live = useMemo(() => wsRows.filter((r) => !r.rec.deleted_at), [wsRows]);
+  const active = useMemo(() => live.filter((r) => !r.plain?.archived), [live]);
 
   const counts = useMemo(() => {
     const byType: Record<string, number> = {};
-    for (const r of live) if (r.plain) byType[r.plain.type] = (byType[r.plain.type] ?? 0) + 1;
+    for (const r of active) if (r.plain) byType[r.plain.type] = (byType[r.plain.type] ?? 0) + 1;
     return {
-      all: live.length,
-      favorites: live.filter((r) => r.plain?.favorite).length,
-      expiring: live.filter((r) => r.plain && expiryState(r.plain)).length,
+      all: active.length,
+      favorites: active.filter((r) => r.plain?.favorite).length,
+      expiring: active.filter((r) => r.plain && expiryState(r.plain)).length,
+      archived: live.length - active.length,
       trash: wsRows.length - live.length,
       byType,
     };
-  }, [live, wsRows]);
+  }, [active, live, wsRows]);
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const base = filter.kind === "trash" ? wsRows.filter((r) => r.rec.deleted_at) : live;
+    // Archived items stay out of the lists, but a search finds them (except in Trash).
+    const base = filter.kind === "trash" ? wsRows.filter((r) => r.rec.deleted_at)
+      : filter.kind === "archived" ? live.filter((r) => r.plain?.archived)
+      : q ? live : active;
     return base
       .filter((r) => {
         if (!r.plain) return filter.kind === "all" || filter.kind === "trash";
@@ -116,7 +121,7 @@ export function VaultScreen({ session, onLock, onSealed }: { session: Session; o
       })
       .filter((r) => !q || (r.plain && searchText(r.plain).includes(q)))
       .sort((a, b) => (a.plain?.name ?? "").localeCompare(b.plain?.name ?? ""));
-  }, [wsRows, live, filter, query]);
+  }, [wsRows, live, active, filter, query]);
 
   const current = wsRows.find((r) => r.rec.id === selected) ?? null;
 
@@ -221,6 +226,7 @@ export function VaultScreen({ session, onLock, onSealed }: { session: Session; o
           {navBtn({ kind: "all" }, "All items", Layers, counts.all)}
           {navBtn({ kind: "favorites" }, "Favorites", Star, counts.favorites)}
           {navBtn({ kind: "expiring" }, "Expiring soon", AlarmClock, counts.expiring, "warn")}
+          {counts.archived > 0 && navBtn({ kind: "archived" }, "Archive", Archive, counts.archived)}
           {navBtn({ kind: "trash" }, "Trash", Trash2, counts.trash)}
           {usedTypes.length > 0 && <div className="px-2 pb-1 pt-4 text-xs font-medium uppercase tracking-wider text-zinc-400">Types</div>}
           {usedTypes.map((t) => navBtn({ kind: "type", type: t.type }, t.plural, iconFor(t.type), counts.byType[t.type]))}
@@ -260,7 +266,7 @@ export function VaultScreen({ session, onLock, onSealed }: { session: Session; o
           {!rows && <Spinner label="Decrypting…" />}
           {rows && visible.length === 0 && (
             <p className="px-3 py-10 text-center text-sm text-zinc-500">
-              {filter.kind === "trash" ? "Trash is empty. Items here are deleted for good after 30 days." : query ? "No matches." : "Nothing here yet."}
+              {filter.kind === "trash" ? "Trash is empty. Items here are deleted for good after 30 days." : filter.kind === "archived" ? "Nothing archived." : query ? "No matches." : "Nothing here yet."}
             </p>
           )}
           {visible.map((r) => {
@@ -314,6 +320,9 @@ export function VaultScreen({ session, onLock, onSealed }: { session: Session; o
             }}
             onFavorite={async () => {
               if (current.plain) await saveItem(current.rec.id, { ...current.plain, favorite: !current.plain.favorite });
+            }}
+            onArchive={async () => {
+              if (current.plain) await saveItem(current.rec.id, { ...current.plain, archived: !current.plain.archived || undefined });
             }}
             onHistory={() => setModal("history")}
             onMove={workspaces.length > 1 ? () => setModal("move") : undefined}
