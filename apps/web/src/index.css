@@ -25,5 +25,14 @@ body {
    (another window on top, screen sharing of the whole desktop, a glance over the shoulder). */
 html.xv-privacy #root {
   filter: blur(18px);
-  transition: filter 0.12s ease-out;
+  pointer-events: none;
+  user-select: none;
+}
+html.xv-privacy body::after {
+  content: "Hidden while you were away. Move the mouse or press a key to show it.";
+  position: fixed;
+  inset: auto 0 24px;
+  text-align: center;
+  font-size: 13px;
+  color: #a1a1aa;
 }
