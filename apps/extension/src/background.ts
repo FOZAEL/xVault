@@ -39,6 +39,9 @@ const panelTabs = new Map<number, { frameId: number; frameUrl: string; site: str
 const panelClosed = new Map<number, string>(); // tab -> site the user closed the panel on
 // After a fill on a username-only step, the password is offered on the next step for 2 minutes.
 const lastFill = new Map<number, { itemId: string; site: string; until: number }>();
+// "Open and fill": tabs xVault opened for a login, filled once its login form shows up.
+const openFill = new Map<number, { itemId: string; until: number }>();
+const CLIPBOARD_CLEAR_SECONDS = 30;
 const SITES_KEY = "xv.sites"; // hashes of saved sites, memory-only (storage.session); kept across lock so a locked panel knows when to appear
 
 const pendingSaves = new Map<number, { site: string; url: string; username: string; password: string; existingId?: string; frameId: number }>();
@@ -242,7 +245,22 @@ async function touch() {
 
 chrome.alarms.onAlarm.addListener((a) => {
   if (a.name === "autolock") lock();
+  if (a.name === "clipboard") clearClipboard();
 });
+
+/** Clear the clipboard through a short-lived offscreen document (service workers have no clipboard). */
+async function clearClipboard() {
+  try {
+    if (!(await chrome.offscreen.hasDocument())) {
+      await chrome.offscreen.createDocument({ url: "offscreen.html", reasons: [chrome.offscreen.Reason.CLIPBOARD], justification: "Clear a copied password from the clipboard" });
+    }
+    await chrome.runtime.sendMessage({ target: "offscreen", type: "clearClipboard" });
+  } catch {
+    /* best effort */
+  } finally {
+    chrome.offscreen.closeDocument().catch(() => {});
+  }
+}
 chrome.idle.onStateChanged.addListener((s) => {
   if (s === "locked") lock();
 });
@@ -439,6 +457,23 @@ async function handlePage(msg: PageRequest, sender: chrome.runtime.MessageSender
       chrome.tabs.sendMessage(tabId, { type: "hidePanel" } satisfies ContentCommand, { frameId: 0 });
       return null;
     }
+    case "scheduleClipboardClear":
+      await chrome.alarms.create("clipboard", { delayInMinutes: CLIPBOARD_CLEAR_SECONDS / 60 });
+      return null;
+    case "openAndFill": {
+      needUnlocked();
+      const rec = items.find((i) => i.id === msg.id);
+      const p = rec && decrypt(rec);
+      if (!p || p.type !== "login") throw new Error("Only logins can be opened and filled.");
+      const raw = p.urls?.[0];
+      if (!raw) throw new Error(`"${p.name}" has no website saved.`);
+      const url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : `https://${raw}`);
+      if (url.protocol !== "https:" && url.protocol !== "http:") throw new Error("Only http and https websites can be opened.");
+      const tab = await chrome.tabs.create({ url: url.href });
+      if (tab.id !== undefined) openFill.set(tab.id, { itemId: rec!.id, until: Date.now() + 120_000 });
+      await touch();
+      return null;
+    }
     case "openUnlock": {
       try {
         await chrome.action.openPopup();
@@ -514,6 +549,19 @@ async function handleContent(msg: ContentRequest, sender: chrome.runtime.Message
         if (had && had.site !== site) lastFill.delete(tabId);
         // Prefer the top frame; otherwise the first same-site frame with a login form.
         if (newPage || sender.frameId === 0) panelTabs.set(tabId, { frameId: sender.frameId ?? 0, frameUrl: sender.url ?? "", site, topUrl: sender.tab!.url!, page: sender.frameId === 0 ? msg.page : had?.page });
+        const of = openFill.get(tabId);
+        if (of && session && of.until > Date.now()) {
+          const rec = items.find((i) => i.id === of.itemId);
+          // fillTab re-checks that the page and frame belong to the item's site; a redirect elsewhere fills nothing.
+          if (rec) {
+            const ok = await fillTab(tabId, sender.frameId ?? 0, sender.url ?? "", sender.tab!.url!, rec).then(() => true, () => false);
+            if (ok) {
+              openFill.delete(tabId);
+              panelClosed.set(tabId, site);
+              return null;
+            }
+          }
+        }
         if (newPage) await maybeShowPanel(tabId);
       } else if (msg.count === 0 && panelTabs.get(tabId)?.frameId === (sender.frameId ?? 0)) {
         panelTabs.delete(tabId);
@@ -563,6 +611,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   menuFrames.delete(tabId);
   panelTabs.delete(tabId);
   panelClosed.delete(tabId);
+  openFill.delete(tabId);
   lastFill.delete(tabId);
   pendingSaves.delete(tabId);
 });

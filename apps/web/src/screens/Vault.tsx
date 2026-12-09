@@ -7,6 +7,7 @@ import {
   type Item, type ItemRecord, type UnlockedWorkspace,
 } from "@xvault/crypto";
 import { api } from "../lib/api";
+import { usePrivacyScreen } from "../lib/privacy";
 import { iconFor } from "../lib/icons";
 import type { Session } from "../lib/session";
 import { ItemEditor } from "../components/ItemEditor";
@@ -23,6 +24,7 @@ const sameFilter = (a: Filter, b: Filter) => a.kind === b.kind && (a.kind !== "t
 
 export function VaultScreen({ session, onLock, onSealed }: { session: Session; onLock: () => void; onSealed: () => void }) {
   const [workspaces, setWorkspaces] = useState<UnlockedWorkspace[]>(session.account.workspaces);
+  usePrivacyScreen();
   const [wsId, setWsId] = useState(workspaces[0]!.id);
   const ws = (workspaces.find((w) => w.id === wsId) ?? workspaces[0]) as UnlockedWorkspace;
   const canWrite = ws.role !== "viewer";

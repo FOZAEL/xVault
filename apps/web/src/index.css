@@ -20,3 +20,10 @@ body {
 ::selection {
   @apply bg-emerald-500/30;
 }
+
+/* Privacy screen: the unlocked vault is blurred while its window is not in focus
+   (another window on top, screen sharing of the whole desktop, a glance over the shoulder). */
+html.xv-privacy #root {
+  filter: blur(18px);
+  transition: filter 0.12s ease-out;
+}

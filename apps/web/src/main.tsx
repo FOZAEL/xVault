@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import "./lib/trusted-types"; // first: before anything can reach a DOM sink
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "./index.css";

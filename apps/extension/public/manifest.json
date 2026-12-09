@@ -27,7 +27,9 @@
     "storage",
     "activeTab",
     "alarms",
-    "idle"
+    "idle",
+    "offscreen",
+    "clipboardWrite"
   ],
   "optional_host_permissions": [
     "https://*/*",
@@ -76,7 +78,7 @@
     }
   },
   "content_security_policy": {
-    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'; require-trusted-types-for 'script'; trusted-types 'none'"
   },
   "optional_permissions": [
     "privacy"

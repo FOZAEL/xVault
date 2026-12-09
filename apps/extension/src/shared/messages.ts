@@ -53,7 +53,9 @@ export type PageRequest =
   | { type: "panelState" }
   | { type: "fillFromPanel"; id: string }
   | { type: "closePanel"; never?: boolean }
-  | { type: "openUnlock" };
+  | { type: "openUnlock" }
+  | { type: "openAndFill"; id: string }
+  | { type: "scheduleClipboardClear" };
 
 export type ContentRequest =
   | { type: "forms"; count: number; page: string }

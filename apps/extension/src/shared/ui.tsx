@@ -83,9 +83,10 @@ export function Logo({ className }: { className?: string }) {
   );
 }
 
-/** Copy a value; clear it from the clipboard after 30 s if it is still there and the page is still open. */
+/** Copy a value; the background clears the clipboard after 30 s, even after the popup has closed. */
 export async function copySecret(value: string) {
   await navigator.clipboard.writeText(value);
+  chrome.runtime.sendMessage({ type: "scheduleClipboardClear" }).catch(() => {});
   window.setTimeout(async () => {
     try {
       if ((await navigator.clipboard.readText()) === value) await navigator.clipboard.writeText("");

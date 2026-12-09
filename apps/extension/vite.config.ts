@@ -18,6 +18,7 @@ export default defineConfig({
         popup: resolve(import.meta.dirname, "popup.html"),
         frame: resolve(import.meta.dirname, "frame.html"),
         options: resolve(import.meta.dirname, "options.html"),
+        offscreen: resolve(import.meta.dirname, "offscreen.html"),
         background: resolve(import.meta.dirname, "src/background.ts"),
       },
       output: {

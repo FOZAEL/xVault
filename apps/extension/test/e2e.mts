@@ -135,6 +135,20 @@ try {
   assert(!JSON.stringify(stored).includes("old-password-1") && !("xv.session" in stored), "nothing decrypted in storage.local");
   step("no secrets in chrome.storage.local");
 
+  // Open and fill: the popup opens the saved site in a new tab and fills its login form.
+  {
+    const pop = await ctx.newPage();
+    await pop.goto(`chrome-extension://${extId}/popup.html`);
+    const opened = ctx.waitForEvent("page");
+    await pop.getByRole("button", { name: "Open Test site and fill" }).first().click();
+    const site = await opened;
+    await site.waitForLoadState();
+    await site.waitForFunction(() => (document.querySelector("#p") as HTMLInputElement)?.value !== "", undefined, { timeout: 10000 });
+    assert((await site.inputValue("#u")) === user, "open-and-fill filled the username");
+    await site.close();
+    step("open and fill: opens the site and fills the login");
+  }
+
   // Login-page panel: appears on its own when the site has a saved login, and fills.
   {
     const p2 = await ctx.newPage();

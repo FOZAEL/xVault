@@ -5,6 +5,7 @@ import { ArrowLeft, Check, ChevronsUpDown, ExternalLink, KeyRound, Layers, Lock,
 import { generatePassphrase, generatePassword, templateFor, type Item } from "@xvault/crypto";
 import { send, type ItemSummary, type Status, type WorkspaceSummary } from "../shared/messages";
 import { Button, CopyButton, ErrorText, Favicon, Field, Input, Logo, PasswordInput, copySecret, cx } from "../shared/ui";
+import { usePrivacyScreen } from "../shared/privacy";
 import "../shared/styles.css";
 
 type ListData = { all: ItemSummary[]; suggested: string[]; site: string | null; workspaces: WorkspaceSummary[] };
@@ -90,6 +91,7 @@ function Unlock({ status, onDone }: { status: Status; onDone: () => void }) {
 
 function Vault({ status, onLock }: { status: Status; onLock: () => void }) {
   const [view, setView] = useState<View>({ name: "list" });
+  usePrivacyScreen();
   const [tab, setTab] = useState<chrome.tabs.Tab | null>(null);
   const [data, setData] = useState<ListData | null>(null);
   const [wsFilter, setWsFilter] = useState<string>(ALL);
@@ -286,6 +288,20 @@ function Row({ item, onClick, fill, showWs }: { item: ItemSummary; onClick: () =
           <span className="block truncate text-xs text-zinc-500">{err || [item.subtitle || templateFor(item.type).label, showWs ? item.workspace : ""].filter(Boolean).join(" · ")}</span>
         </span>
       </button>
+      {item.canFill && item.urls.length > 0 && (
+        <button type="button" title={`Open ${item.urls[0]} and fill`} aria-label={`Open ${item.name} and fill`}
+          onClick={async () => {
+            try {
+              await send({ type: "openAndFill", id: item.id });
+              window.close();
+            } catch (e) {
+              setErr(e instanceof Error ? e.message : String(e));
+            }
+          }}
+          className="grid size-8 shrink-0 place-items-center rounded-md text-zinc-400 opacity-70 hover:bg-zinc-100 hover:text-zinc-900 hover:opacity-100 group-hover:opacity-100 dark:hover:bg-zinc-800 dark:hover:text-zinc-100">
+          <ExternalLink className="size-4" />
+        </button>
+      )}
       {fill && item.canFill && (
         <Button size="sm" variant="secondary" onClick={async () => {
           try {

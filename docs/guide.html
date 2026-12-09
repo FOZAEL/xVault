@@ -547,6 +547,17 @@ docker compose exec api /xvault status</code></pre>
       </ul>
     </div>
   </div>
+  <h3>Screenshots, DevTools and what a browser can block</h3>
+  <p>xVault does what a web page and an extension are allowed to do:</p>
+  <ul class="check">
+    <li>Secrets stay masked until you click to reveal them.</li>
+    <li>The unlocked vault blurs whenever its window loses focus or is hidden.</li>
+    <li>Copied passwords are cleared from the clipboard after 30 seconds, even after the extension popup closes.</li>
+    <li>Trusted Types and a strict Content Security Policy stop injected HTML and foreign scripts from running. The web vault also refuses to be framed by other sites (clickjacking).</li>
+    <li>Auto-lock after 15 minutes, on screen lock and when the browser closes. Nothing decrypted is written to disk or to logs.</li>
+  </ul>
+  <div class="callout warn"><strong>What no web page or extension can do</strong>Block screenshots or screen recording (the operating system takes them, not the page), or stop someone from opening DevTools in their own browser. Anyone who can open DevTools on an <em>unlocked</em> vault already sits at your unlocked computer, so lock your screen. On a managed Windows or Mac machine, an administrator can turn DevTools off with the Chrome policy <code>DeveloperToolsAvailability = 2</code>, and block screen-capture APIs in Chrome with <code>ScreenCaptureAllowed = false</code>.</div>
+
   <div class="callout warn"><strong>Not yet independently reviewed</strong>The cryptography follows published designs and is covered by tests against fixed vectors, but no outside audit has been done yet. Keep an offline backup of anything you cannot afford to lose.</div>
 </section>
 
