@@ -1,0 +1,561 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">
+<title>xVault setup and security guide</title>
+<style>
+  :root {
+    --bg: #fafafa; --panel: #ffffff; --text: #18181b; --muted: #52525b; --faint: #a1a1aa;
+    --line: #e4e4e7; --soft: #f4f4f5; --accent: #059669; --accent-soft: #ecfdf5;
+    --server: #2563eb; --server-soft: #eff6ff; --you: #059669; --you-soft: #ecfdf5;
+    --warn: #b45309; --warn-soft: #fffbeb; --bad: #dc2626; --bad-soft: #fef2f2;
+    --mono: ui-monospace, "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #09090b; --panel: #111113; --text: #f4f4f5; --muted: #a1a1aa; --faint: #71717a;
+      --line: #27272a; --soft: #18181b; --accent: #34d399; --accent-soft: #052e22;
+      --server: #60a5fa; --server-soft: #0b1a33; --you: #34d399; --you-soft: #052e22;
+      --warn: #fbbf24; --warn-soft: #2a1d05; --bad: #f87171; --bad-soft: #2d0a0a;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.65 Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code, kbd { font-family: var(--mono); font-size: .86em; background: var(--soft); border: 1px solid var(--line); border-radius: 5px; padding: .05em .35em; }
+  pre { font-family: var(--mono); font-size: 13px; background: var(--soft); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; overflow-x: auto; line-height: 1.55; }
+  pre code { background: none; border: 0; padding: 0; }
+  .layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 48px; max-width: 1180px; margin: 0 auto; padding: 0 24px; }
+  nav.toc { position: sticky; top: 0; align-self: start; height: 100vh; overflow-y: auto; padding: 32px 0; font-size: 13.5px; }
+  nav.toc .brand { display: flex; align-items: center; gap: 8px; font-weight: 650; font-size: 15px; margin-bottom: 24px; color: var(--text); }
+  nav.toc ol { list-style: none; margin: 0; padding: 0; counter-reset: s; }
+  nav.toc li { counter-increment: s; }
+  nav.toc li a { display: block; padding: 5px 10px; border-radius: 7px; color: var(--muted); }
+  nav.toc li a::before { content: counter(s) ". "; color: var(--faint); }
+  nav.toc li a:hover { background: var(--soft); color: var(--text); text-decoration: none; }
+  .logo { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; background: var(--text); color: var(--accent); font-weight: 800; font-size: 12px; }
+  main { padding: 40px 0 120px; min-width: 0; }
+  header.hero { padding: 24px 0 40px; border-bottom: 1px solid var(--line); margin-bottom: 8px; }
+  .eyebrow { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--accent); font-weight: 600; }
+  h1 { font-size: 40px; line-height: 1.15; letter-spacing: -.02em; margin: 8px 0 12px; }
+  .lede { font-size: 17px; color: var(--muted); max-width: 680px; margin: 0; }
+  section { padding-top: 56px; }
+  h2 { font-size: 26px; letter-spacing: -.015em; margin: 0 0 6px; }
+  h2 + .sub { color: var(--muted); margin: 0 0 24px; }
+  h3 { font-size: 17px; margin: 28px 0 8px; }
+  p { margin: 0 0 12px; }
+  .grid { display: grid; gap: 14px; }
+  .g2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .g3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; }
+  .card h4 { margin: 0 0 4px; font-size: 15px; display: flex; align-items: center; gap: 8px; }
+  .card p { color: var(--muted); font-size: 14px; margin: 0; }
+  .card dl { margin: 12px 0 0; display: grid; grid-template-columns: 92px 1fr; gap: 6px 10px; font-size: 13.5px; }
+  .card dt { color: var(--faint); }
+  .card dd { margin: 0; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex: none; }
+  .tag { display: inline-block; font-size: 11.5px; font-weight: 600; padding: 2px 8px; border-radius: 999px; }
+  .tag.server { background: var(--server-soft); color: var(--server); }
+  .tag.you { background: var(--you-soft); color: var(--you); }
+  .tag.once { background: var(--warn-soft); color: var(--warn); }
+  .figure { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 22px; margin: 18px 0; overflow-x: auto; }
+  .figure figcaption { font-size: 13px; color: var(--muted); margin-top: 12px; }
+  svg { display: block; max-width: 100%; height: auto; font-family: inherit; }
+  svg .box { fill: var(--panel); stroke: var(--line); stroke-width: 1.5; }
+  svg .box.server { fill: var(--server-soft); stroke: var(--server); }
+  svg .box.you { fill: var(--you-soft); stroke: var(--you); }
+  svg .box.warn { fill: var(--warn-soft); stroke: var(--warn); }
+  svg .box.dim { fill: var(--soft); stroke: var(--line); }
+  svg .t { fill: var(--text); font-size: 13px; font-weight: 600; }
+  svg .ts { fill: var(--muted); font-size: 11.5px; }
+  svg .tl { fill: var(--faint); font-size: 11px; text-transform: uppercase; letter-spacing: .08em; font-weight: 600; }
+  svg .ln { stroke: var(--faint); stroke-width: 1.5; fill: none; }
+  svg .ln.server { stroke: var(--server); }
+  svg .ln.you { stroke: var(--you); }
+  svg .ln.dash { stroke-dasharray: 5 4; }
+  svg .zone { fill: none; stroke: var(--line); stroke-dasharray: 4 4; stroke-width: 1.2; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--faint); font-weight: 600; background: var(--soft); }
+  tr:last-child td { border-bottom: 0; }
+  .callout { border-radius: 12px; padding: 14px 16px; margin: 16px 0; font-size: 14px; border: 1px solid; }
+  .callout.warn { background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 35%, transparent); }
+  .callout.bad { background: var(--bad-soft); border-color: color-mix(in srgb, var(--bad) 35%, transparent); }
+  .callout.ok { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 35%, transparent); }
+  .callout strong { display: block; margin-bottom: 2px; }
+  ol.steps { list-style: none; counter-reset: st; padding: 0; margin: 0; }
+  ol.steps > li { counter-increment: st; position: relative; padding: 0 0 18px 44px; }
+  ol.steps > li::before { content: counter(st); position: absolute; left: 0; top: 0; width: 28px; height: 28px; border-radius: 50%; background: var(--text); color: var(--bg); display: grid; place-items: center; font-size: 13px; font-weight: 700; }
+  ol.steps > li::after { content: ""; position: absolute; left: 13.5px; top: 32px; bottom: 4px; width: 1px; background: var(--line); }
+  ol.steps > li:last-child::after { display: none; }
+  ol.steps > li > b:first-child { display: block; }
+  .scen { display: grid; gap: 12px; }
+  details.s { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+  details.s summary { cursor: pointer; list-style: none; padding: 14px 18px; display: flex; align-items: center; gap: 12px; font-weight: 600; }
+  details.s summary::-webkit-details-marker { display: none; }
+  details.s summary::after { content: "+"; margin-left: auto; color: var(--faint); font-weight: 400; font-size: 20px; line-height: 1; }
+  details.s[open] summary::after { content: "–"; }
+  details.s .body { padding: 0 18px 16px 18px; color: var(--muted); font-size: 14px; }
+  details.s .body ol, details.s .body ul { margin: 6px 0 0; padding-left: 20px; }
+  .sev { font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 999px; white-space: nowrap; }
+  .sev.ok { background: var(--accent-soft); color: var(--accent); }
+  .sev.warn { background: var(--warn-soft); color: var(--warn); }
+  .sev.bad { background: var(--bad-soft); color: var(--bad); }
+  ul.check { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+  ul.check li { padding-left: 28px; position: relative; }
+  ul.check li::before { content: ""; position: absolute; left: 0; top: 4px; width: 16px; height: 16px; border-radius: 5px; border: 1.5px solid var(--accent); background: var(--accent-soft); }
+  ul.check li::after { content: ""; position: absolute; left: 5.5px; top: 6.5px; width: 4px; height: 8px; border: solid var(--accent); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+  footer { margin-top: 64px; padding-top: 24px; border-top: 1px solid var(--line); color: var(--faint); font-size: 13px; }
+  @media (max-width: 900px) {
+    .layout { grid-template-columns: 1fr; gap: 0; }
+    nav.toc { position: static; height: auto; padding-bottom: 0; }
+    .g2, .g3 { grid-template-columns: 1fr; }
+    h1 { font-size: 32px; }
+  }
+  @media print {
+    nav.toc { display: none; }
+    .layout { grid-template-columns: 1fr; }
+    details.s { break-inside: avoid; }
+    details.s .body { display: block !important; }
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+<nav class="toc" aria-label="Contents">
+  <div class="brand"><span class="logo">x</span> xVault guide</div>
+  <ol>
+    <li><a href="#secrets">The five secrets</a></li>
+    <li><a href="#layers">How the keys fit together</a></li>
+    <li><a href="#lifecycle">Server lifecycle</a></li>
+    <li><a href="#hosting">Host it on Dokploy</a></li>
+    <li><a href="#first-run">First run, step by step</a></li>
+    <li><a href="#seal">Sealing and unsealing</a></li>
+    <li><a href="#scenarios">What to do when…</a></li>
+    <li><a href="#extension">Chrome extension</a></li>
+    <li><a href="#practices">Security checklist</a></li>
+    <li><a href="#backups">Backups</a></li>
+    <li><a href="#glossary">Glossary</a></li>
+  </ol>
+</nav>
+
+<main>
+<header class="hero">
+  <div class="eyebrow">Setup and security guide</div>
+  <h1>Running your own xVault</h1>
+  <p class="lede">How to host xVault, what each key and secret is for, what to do when something goes wrong, and how to connect the Chrome extension. Read sections 1 and 2 once before you set anything up. They explain everything else.</p>
+</header>
+
+<!-- 1 -->
+<section id="secrets">
+  <h2>1. The five secrets</h2>
+  <p class="sub">xVault has two locks. The <span class="tag server">server lock</span> protects the server as a whole. The <span class="tag you">vault lock</span> protects your own data, and only you can open it. Each secret belongs to one of the two.</p>
+
+  <div class="grid g2">
+    <div class="card">
+      <h4><span class="dot" style="background:var(--server)"></span>Setup token <span class="tag once">first run only</span></h4>
+      <p>A one-time password that proves you are the person who deployed the server. Without it, anyone who found your fresh server first could initialize it and claim the owner account.</p>
+      <dl>
+        <dt>Where</dt><dd>Printed in the <code>api</code> container log, or set by you as <code>XVAULT_SETUP_TOKEN</code></dd>
+        <dt>Used for</dt><dd>Initializing the server and creating the first owner account</dd>
+        <dt>Afterwards</dt><dd>Useless. Once the owner exists it is no longer printed or accepted</dd>
+        <dt>If leaked</dt><dd>Only matters before setup is finished</dd>
+      </dl>
+    </div>
+    <div class="card">
+      <h4><span class="dot" style="background:var(--server)"></span>Unseal shares <span class="tag server">server lock</span></h4>
+      <p>Pieces of the server's root key, made with Shamir's secret sharing. Any 2 of the 3 pieces rebuild the key. A single piece reveals nothing.</p>
+      <dl>
+        <dt>Format</dt><dd>Text starting with <code>xvs1_</code>, shown once and downloadable as a file</dd>
+        <dt>Used for</dt><dd>Unsealing the server after every restart or redeploy</dd>
+        <dt>If lost</dt><dd>Losing one is fine. Losing so many that fewer than 2 remain locks the server for good</dd>
+        <dt>If leaked</dt><dd>One leaked share is harmless. Two let someone unseal the server, but they still can't read your vault</dd>
+      </dl>
+    </div>
+    <div class="card">
+      <h4><span class="dot" style="background:var(--you)"></span>Master password <span class="tag you">vault lock</span></h4>
+      <p>The password you type every day. It never leaves your device: your browser stretches it with Argon2id into two keys. One proves who you are to the server, and the other unlocks your vault.</p>
+      <dl>
+        <dt>Used for</dt><dd>Signing in, unlocking the web vault and the extension, sealing the server</dd>
+        <dt>Server sees</dt><dd>Only a derived login key, never the password or the vault key</dd>
+        <dt>If lost</dt><dd>Use the recovery key to set a new one</dd>
+        <dt>If leaked</dt><dd>Change it at once. Other devices are signed out</dd>
+      </dl>
+    </div>
+    <div class="card">
+      <h4><span class="dot" style="background:var(--you)"></span>Recovery key <span class="tag you">vault lock</span></h4>
+      <p>24 words shown once when the account is created. It is a second, independent way to open your vault, made for the day you forget the master password.</p>
+      <dl>
+        <dt>Used for</dt><dd>Setting a new master password; nothing else</dd>
+        <dt>After use</dt><dd>It keeps working, and changing the password does not change it</dd>
+        <dt>If lost</dt><dd>Fine while you know the password. Lose both and the vault is gone for good</dd>
+        <dt>If leaked</dt><dd>As serious as a leaked master password</dd>
+      </dl>
+    </div>
+    <div class="card" style="grid-column:1/-1">
+      <h4><span class="dot" style="background:var(--faint)"></span>Session (web vault and extension)</h4>
+      <p>After you unlock, your device keeps the vault key in memory, and the server gives it a session token that lasts at most 12 hours. The web vault and the extension lock after 15 minutes without use. The extension also locks when your computer locks or the browser closes. Nothing decrypted is ever written to disk.</p>
+    </div>
+  </div>
+
+  <div class="callout warn"><strong>The one rule to remember</strong>The unseal shares and the recovery key are each shown only once. Store them before you click past that screen. Nobody, including the server admin, can show them again.</div>
+</section>
+
+<!-- 2 -->
+<section id="layers">
+  <h2>2. How the keys fit together</h2>
+  <p class="sub">Every item is encrypted twice: first on your device with your vault keys, then again on the server with the server's sealed key. Someone who steals the database needs both locks.</p>
+
+  <figure class="figure">
+    <svg viewBox="0 0 860 470" role="img" aria-label="Key hierarchy: the server lock and the vault lock both wrap your stored items">
+      <rect class="zone" x="10" y="10" width="400" height="450" rx="14"/>
+      <text class="tl" x="26" y="34">On the server: server lock</text>
+      <rect class="zone" x="450" y="10" width="400" height="450" rx="14"/>
+      <text class="tl" x="466" y="34">On your device: vault lock</text>
+
+      <!-- server column -->
+      <g>
+        <rect class="box server" x="40" y="54" width="104" height="48" rx="10"/><text class="t" x="92" y="76" text-anchor="middle">Share 1</text><text class="ts" x="92" y="92" text-anchor="middle">xvs1_…</text>
+        <rect class="box server" x="158" y="54" width="104" height="48" rx="10"/><text class="t" x="210" y="76" text-anchor="middle">Share 2</text><text class="ts" x="210" y="92" text-anchor="middle">xvs1_…</text>
+        <rect class="box dim" x="276" y="54" width="104" height="48" rx="10"/><text class="t" x="328" y="76" text-anchor="middle">Share 3</text><text class="ts" x="328" y="92" text-anchor="middle">spare</text>
+        <path class="ln server" d="M92 102 V128 H210 M210 102 V150 M328 102 V128 H210"/>
+        <text class="ts" x="222" y="140">any 2 of 3</text>
+        <rect class="box server" x="120" y="150" width="180" height="50" rx="10"/><text class="t" x="210" y="172" text-anchor="middle">Root key</text><text class="ts" x="210" y="188" text-anchor="middle">only in memory, wiped on seal</text>
+        <path class="ln server" d="M210 200 V226"/>
+        <rect class="box server" x="120" y="226" width="180" height="50" rx="10"/><text class="t" x="210" y="248" text-anchor="middle">Server keyring</text><text class="ts" x="210" y="264" text-anchor="middle">stored encrypted by the root key</text>
+        <path class="ln server" d="M210 276 V302"/>
+        <rect class="box server" x="120" y="302" width="180" height="50" rx="10"/><text class="t" x="210" y="324" text-anchor="middle">Data key</text><text class="ts" x="210" y="340" text-anchor="middle">wraps every stored blob</text>
+      </g>
+
+      <!-- you column -->
+      <g>
+        <rect class="box you" x="560" y="54" width="180" height="48" rx="10"/><text class="t" x="650" y="76" text-anchor="middle">Master password</text><text class="ts" x="650" y="92" text-anchor="middle">Argon2id, 256 MiB</text>
+        <path class="ln you" d="M650 102 V124 M650 124 H560 V150 M650 124 H740 V150"/>
+        <rect class="box dim" x="472" y="150" width="166" height="50" rx="10"/><text class="t" x="555" y="172" text-anchor="middle">Login key</text><text class="ts" x="555" y="188" text-anchor="middle">sent to prove it's you</text>
+        <rect class="box you" x="660" y="150" width="166" height="50" rx="10"/><text class="t" x="743" y="172" text-anchor="middle">Wrap key</text><text class="ts" x="743" y="188" text-anchor="middle">never leaves device</text>
+        <rect class="box warn" x="472" y="226" width="166" height="50" rx="10"/><text class="t" x="555" y="248" text-anchor="middle">Recovery key</text><text class="ts" x="555" y="264" text-anchor="middle">24 words, a second way in</text>
+        <path class="ln you" d="M743 200 V302 M638 251 H700 V302"/>
+        <rect class="box you" x="600" y="302" width="200" height="50" rx="10"/><text class="t" x="700" y="324" text-anchor="middle">Account key</text><text class="ts" x="700" y="340" text-anchor="middle">+ X-Wing / ML-DSA identity keys</text>
+        <path class="ln you" d="M700 352 V374"/>
+        <rect class="box you" x="600" y="374" width="200" height="34" rx="10"/><text class="t" x="700" y="396" text-anchor="middle">Workspace keys</text>
+        <path class="ln you" d="M700 408 V420"/>
+        <rect class="box you" x="600" y="420" width="200" height="30" rx="10"/><text class="t" x="700" y="440" text-anchor="middle">Item keys → items</text>
+      </g>
+
+      <!-- stored blob -->
+      <path class="ln server dash" d="M210 352 V400 H420"/>
+      <path class="ln you dash" d="M600 435 H520 V412"/>
+      <rect class="box" x="330" y="380" width="200" height="56" rx="10"/>
+      <text class="t" x="430" y="403" text-anchor="middle">What the database holds</text>
+      <text class="ts" x="430" y="421" text-anchor="middle">item ciphertext inside server wrap</text>
+      <path class="ln dash" d="M555 200 V214 H440 V380" />
+      <text class="ts" x="446" y="296">login key hash</text>
+    </svg>
+    <figcaption>Blue keys belong to the server and exist in memory only while it is unsealed. Green keys belong to you and exist only on your unlocked devices. The database holds your items encrypted by both.</figcaption>
+  </figure>
+
+  <div class="grid g3">
+    <div class="card"><h4>Server unsealed, vault locked</h4><p>The server can serve and store ciphertext, but it cannot read a single item. Nobody on the server can, including you as the admin.</p></div>
+    <div class="card"><h4>Database stolen</h4><p>The thief sees blobs wrapped by the data key. That key lives only in memory and needs 2 shares to rebuild. Under that wrap is your vault encryption.</p></div>
+    <div class="card"><h4>Quantum-safe</h4><p>Keys are shared with X-Wing (ML-KEM-768 plus X25519) and grants are signed with ML-DSA-65 plus Ed25519. Breaking either needs breaking both the classical and the post-quantum half.</p></div>
+  </div>
+</section>
+
+<!-- 3 -->
+<section id="lifecycle">
+  <h2>3. Server lifecycle</h2>
+  <p class="sub">The server is always in one of three states. Every restart, crash or redeploy sends it back to sealed.</p>
+  <figure class="figure">
+    <svg viewBox="0 0 860 230" role="img" aria-label="Server states: uninitialized, sealed, unsealed">
+      <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="var(--faint)"/></marker></defs>
+      <rect class="box dim" x="20" y="70" width="190" height="80" rx="14"/>
+      <text class="t" x="115" y="102" text-anchor="middle">Uninitialized</text>
+      <text class="ts" x="115" y="122" text-anchor="middle">fresh deploy, prints</text>
+      <text class="ts" x="115" y="138" text-anchor="middle">the setup token</text>
+
+      <rect class="box warn" x="335" y="70" width="190" height="80" rx="14"/>
+      <text class="t" x="430" y="102" text-anchor="middle">Sealed</text>
+      <text class="ts" x="430" y="122" text-anchor="middle">keys not in memory,</text>
+      <text class="ts" x="430" y="138" text-anchor="middle">every API call gets 503</text>
+
+      <rect class="box you" x="650" y="70" width="190" height="80" rx="14"/>
+      <text class="t" x="745" y="102" text-anchor="middle">Unsealed</text>
+      <text class="ts" x="745" y="122" text-anchor="middle">serving the web vault</text>
+      <text class="ts" x="745" y="138" text-anchor="middle">and the extension</text>
+
+      <path class="ln" d="M210 110 H333" marker-end="url(#a)"/>
+      <text class="ts" x="272" y="100" text-anchor="middle">init + token</text>
+      <text class="ts" x="272" y="128" text-anchor="middle">→ shares shown once</text>
+
+      <path class="ln" d="M525 96 H648" marker-end="url(#a)"/>
+      <text class="ts" x="587" y="86" text-anchor="middle">2 of 3 shares</text>
+
+      <path class="ln" d="M648 128 H527" marker-end="url(#a)"/>
+      <text class="ts" x="587" y="146" text-anchor="middle">"Seal now"</text>
+
+      <path class="ln dash" d="M745 150 V196 H430 V152" marker-end="url(#a)"/>
+      <text class="ts" x="587" y="214" text-anchor="middle">restart, crash, redeploy, Dokploy update</text>
+    </svg>
+    <figcaption>Shares typed in part-way expire after 10 minutes, so a half-finished unseal does not linger.</figcaption>
+  </figure>
+</section>
+
+<!-- 4 -->
+<section id="hosting">
+  <h2>4. Host it on Dokploy</h2>
+  <p class="sub">xVault runs as three containers from one Compose file. Only the web container is reachable from outside.</p>
+  <figure class="figure">
+    <svg viewBox="0 0 860 170" role="img" aria-label="Deployment: browser and extension to Traefik to web to api to postgres">
+      <defs><marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="var(--faint)"/></marker></defs>
+      <rect class="box you" x="10" y="55" width="140" height="60" rx="12"/><text class="t" x="80" y="81" text-anchor="middle">Browser</text><text class="ts" x="80" y="98" text-anchor="middle">+ extension</text>
+      <rect class="box dim" x="190" y="55" width="140" height="60" rx="12"/><text class="t" x="260" y="81" text-anchor="middle">Traefik</text><text class="ts" x="260" y="98" text-anchor="middle">HTTPS, Dokploy</text>
+      <rect class="zone" x="360" y="20" width="490" height="130" rx="14"/>
+      <text class="tl" x="376" y="42">Compose project, private network</text>
+      <rect class="box" x="380" y="60" width="130" height="60" rx="12"/><text class="t" x="445" y="86" text-anchor="middle">web</text><text class="ts" x="445" y="103" text-anchor="middle">nginx :8080, CSP</text>
+      <rect class="box server" x="550" y="60" width="130" height="60" rx="12"/><text class="t" x="615" y="86" text-anchor="middle">api</text><text class="ts" x="615" y="103" text-anchor="middle">Go, read-only</text>
+      <rect class="box dim" x="715" y="60" width="120" height="60" rx="12"/><text class="t" x="775" y="86" text-anchor="middle">postgres</text><text class="ts" x="775" y="103" text-anchor="middle">ciphertext only</text>
+      <path class="ln" d="M150 85 H188" marker-end="url(#b)"/>
+      <path class="ln" d="M330 85 H378" marker-end="url(#b)"/>
+      <path class="ln" d="M510 90 H548" marker-end="url(#b)"/><text class="ts" x="529" y="140" text-anchor="middle">/api /sys</text>
+      <path class="ln" d="M680 90 H713" marker-end="url(#b)"/>
+    </svg>
+  </figure>
+
+  <table>
+    <thead><tr><th>Where in Dokploy</th><th>Setting</th><th>Value</th></tr></thead>
+    <tbody>
+      <tr><td>Project → Create Service</td><td>Type</td><td><b>Compose</b>, not Application (Nixpacks cannot build this repo)</td></tr>
+      <tr><td>General</td><td>Compose type</td><td>Docker Compose</td></tr>
+      <tr><td>General → Provider</td><td>Repository, branch, path</td><td><code>FOZAEL/xVault</code>, <code>main</code>, <code>./docker-compose.yml</code></td></tr>
+      <tr><td>Environment</td><td><code>POSTGRES_PASSWORD</code></td><td>Long random value, e.g. from <code>openssl rand -base64 32</code>. Required</td></tr>
+      <tr><td>Environment</td><td><code>XVAULT_SETUP_TOKEN</code></td><td>Optional. Leave empty to get a random one in the log</td></tr>
+      <tr><td>Environment</td><td><code>XVAULT_SIGNUP_OPEN</code></td><td><code>false</code>. Set <code>true</code> only while family or teammates create accounts for shared workspaces</td></tr>
+      <tr><td>Advanced</td><td>Isolated Deployments</td><td>On</td></tr>
+      <tr><td>Domains</td><td>Service, host, port</td><td><code>web</code>, your domain, <code>8080</code>, HTTPS with Let's Encrypt</td></tr>
+      <tr><td>Your DNS</td><td>A record</td><td>Your domain → the server's public IP</td></tr>
+    </tbody>
+  </table>
+  <div class="callout warn"><strong>Do not add domains for api or postgres</strong>The web container forwards <code>/api</code> and <code>/sys</code> to the API itself. Exposing the API or database directly only adds attack surface.</div>
+  <p>Without Dokploy, the same stack runs anywhere with Docker. Use <code>docker-compose.caddy.yml</code> for automatic HTTPS, or <code>docker-compose.local.yml</code> for a local test on port 8080.</p>
+</section>
+
+<!-- 5 -->
+<section id="first-run">
+  <h2>5. First run, step by step</h2>
+  <p class="sub">Do this in one sitting. Have three separate places ready for the shares and one for the recovery key before you start.</p>
+  <ol class="steps">
+    <li><b>Find the setup token</b>Open the <code>api</code> container's logs in Dokploy (or run <code>docker compose logs api</code>) and look for <code>xVault setup token:</code>. If you set <code>XVAULT_SETUP_TOKEN</code>, use that value. Without a fixed value, a new token is printed on every restart until setup is finished.</li>
+    <li><b>Initialize</b>Open your domain, paste the token, and choose how many shares and how many are needed. The default of 3 shares, any 2 needed, suits one person. A team might use 5 shares with 3 needed.</li>
+    <li><b>Save the shares</b>Download the file or copy each share. Put each share in a different place, for example a printed copy at home, a USB stick in a drawer, and a separate password manager or a trusted person. Never keep two shares in the same place.</li>
+    <li><b>Unseal to prove it</b>The server stays sealed after init on purpose. Enter two shares now. If that works, you know your copies are good before any data exists.</li>
+    <li><b>Create the owner account</b>Enter your email, a strong master password (a passphrase of 5 or more random words works well), and the setup token again.</li>
+    <li><b>Save the recovery key</b>Write down the 24 words, store them away from the shares, and confirm two of them when asked. This is the only time they are shown.</li>
+    <li><b>Install the extension</b>See <a href="#extension">section 8</a>.</li>
+  </ol>
+</section>
+
+<!-- 6 -->
+<section id="seal">
+  <h2>6. Sealing and unsealing</h2>
+  <p class="sub">Sealed is the safe resting state. Nothing works and nothing secret is in memory.</p>
+  <div class="grid g2">
+    <div class="card">
+      <h4>Unseal in the browser</h4>
+      <p>Open your xVault address. When the server is sealed, the page asks for shares. Paste one, then the next, until the needed number is reached. Each share is encrypted on your device to a one-time post-quantum key, which changes after every share, so a share never crosses the network in plain text, even inside HTTPS.</p>
+    </div>
+    <div class="card">
+      <h4>Unseal from the server</h4>
+      <p>From a shell on the host, run the command below once per share. The input is hidden and never stored in shell history.</p>
+      <pre><code>docker compose exec api /xvault unseal
+docker compose exec api /xvault status</code></pre>
+    </div>
+    <div class="card">
+      <h4>Seal on purpose</h4>
+      <p>In the web vault, the owner can choose <b>Seal server</b> and confirm with the master password. Use it when you suspect the server is compromised, or before leaving it unattended for a long time. All keys are wiped from memory at once.</p>
+    </div>
+    <div class="card">
+      <h4>Why manual unseal?</h4>
+      <p>An auto-unseal key stored on the same machine would unlock for whoever steals the machine. With manual unseal, a stolen disk or a cloned VM stays sealed. The cost is that you enter two shares after each restart.</p>
+    </div>
+  </div>
+</section>
+
+<!-- 7 -->
+<section id="scenarios">
+  <h2>7. What to do when…</h2>
+  <p class="sub">Click a scenario to open it. The label shows how bad it is.</p>
+  <div class="scen">
+    <details class="s"><summary><span class="sev ok">Routine</span>The server restarted or Dokploy redeployed</summary><div class="body">
+      The server comes back sealed and your apps show "server sealed". Unseal it with any 2 shares in the browser or the CLI. Your data is untouched.
+    </div></details>
+    <details class="s"><summary><span class="sev ok">Routine</span>New computer, browser or phone</summary><div class="body">
+      Open your xVault address and sign in with your email and master password, or install the extension and connect it to your server. Nothing to copy: the vault is downloaded and decrypted on the new device.
+    </div></details>
+    <details class="s"><summary><span class="sev warn">Fixable</span>I forgot my master password</summary><div class="body">
+      <ol><li>On the sign-in screen choose <b>Use recovery key</b>.</li><li>Enter your email and the 24 words.</li><li>Set a new master password. Your vault stays as it is, other devices are signed out, and the recovery key keeps working.</li></ol>
+      The recovery sign-in lasts only 15 minutes and can only set a new password.
+    </div></details>
+    <details class="s"><summary><span class="sev warn">Fixable</span>I lost my recovery key, but I know my password</summary><div class="body">
+      Your vault is safe and works normally. You no longer have a backup way in, so take extra care to remember the master password. There is no way yet to issue new recovery words. That is planned. Until then, consider exporting your most important items to an encrypted offline backup.
+    </div></details>
+    <details class="s"><summary><span class="sev bad">Permanent</span>I lost both the master password and the recovery key</summary><div class="body">
+      Nobody can open your vault, including the server owner. That is the price of zero-knowledge encryption. Items you shared through a workspace are still readable by the other members.
+    </div></details>
+    <details class="s"><summary><span class="sev warn">Fixable</span>I lost one unseal share</summary><div class="body">
+      With 2 of 3 needed, you still have 2 and can unseal. You now have no spare, so make a fresh copy of each remaining share in a new place today. Rekeying (issuing a new set of shares) is planned. Until then, treat the remaining shares as if each were the last one.
+    </div></details>
+    <details class="s"><summary><span class="sev bad">Permanent</span>I lost so many shares that fewer than the needed number remain</summary><div class="body">
+      The server's root key cannot be rebuilt and the stored data cannot be read, even with your master password, because every blob is also wrapped by the server key. Database backups do not help, since they are wrapped the same way. This is why the shares must be stored in separate places.
+    </div></details>
+    <details class="s"><summary><span class="sev warn">Act now</span>A share may have been seen or copied</summary><div class="body">
+      One share alone is useless. Move your other shares somewhere safer. If you think two shares leaked, an attacker could unseal the server. They would still face your vault encryption, so your items stay protected, but rekeying is the fix once it is available. Until then, keep the server sealed when you are not using it.
+    </div></details>
+    <details class="s"><summary><span class="sev warn">Act now</span>Someone may know my master password</summary><div class="body">
+      Sign in and change it (account menu → <b>Change master password</b>). Every other session is signed out right away. Then review recently changed items and rotate the passwords that matter most.
+    </div></details>
+    <details class="s"><summary><span class="sev warn">Act now</span>My laptop was lost or stolen</summary><div class="body">
+      The web vault and the extension lock after 15 minutes, when the screen locks, and when the browser closes, and they keep nothing decrypted on disk. From another device, change your master password, which ends every session. If the laptop was unlocked and logged in when it was taken, rotate your most important passwords too.
+    </div></details>
+    <details class="s"><summary><span class="sev bad">Serious</span>The server or its database was stolen</summary><div class="body">
+      A stolen disk or database is sealed. The attacker would need shares to remove the server wrap, and then your master password to read items. Seal any running copy, rotate <code>POSTGRES_PASSWORD</code>, redeploy, and as a precaution change your master password and your most important passwords.
+    </div></details>
+    <details class="s"><summary><span class="sev ok">Routine</span>Adding a family member or teammate</summary><div class="body">
+      <ol><li>Set <code>XVAULT_SIGNUP_OPEN=true</code> and redeploy, then let them create their account and save their own recovery key.</li><li>Set it back to <code>false</code> and redeploy.</li><li>In a workspace's settings, add them by email. Compare the safety number with them in person or on a call. This proves the key you're sharing to is really theirs.</li></ol>
+      When you remove someone, the workspace key is rotated, so they cannot read anything added later.
+    </div></details>
+    <details class="s"><summary><span class="sev ok">Routine</span>Moving to a new server</summary><div class="body">
+      Move the Postgres data and the <code>attachments</code> volume, keep the same shares, and unseal on the new host. The shares belong to the data, not the machine.
+    </div></details>
+  </div>
+</section>
+
+<!-- 8 -->
+<section id="extension">
+  <h2>8. Chrome extension</h2>
+  <p class="sub">The extension is a second client for the same vault. It unlocks with your master password and never sees your shares or the recovery key.</p>
+
+  <h3>Install</h3>
+  <ol class="steps">
+    <li><b>Download</b>From the repository's GitHub Releases page, download <code>xvault-extension-vX.Y.Z.zip</code>. If you like, check it against the <code>.sha256</code> file next to it.</li>
+    <li><b>Unzip into a folder you keep</b>Chrome loads the extension from that folder, so do not delete it.</li>
+    <li><b>Load it</b>Open <code>chrome://extensions</code>, turn on <b>Developer mode</b>, click <b>Load unpacked</b> and choose the folder.</li>
+    <li><b>Connect</b>In the extension's options, enter your server address (for example <code>https://xvault.example.com</code>) and click <b>Connect</b>. Chrome asks you to allow access to that one site. The extension cannot reach any other server.</li>
+    <li><b>Unlock</b>Click the xVault icon in the toolbar (pin it for easy access), enter your email and master password.</li>
+  </ol>
+
+  <h3>How filling stays safe</h3>
+  <figure class="figure">
+    <svg viewBox="0 0 860 250" role="img" aria-label="Extension architecture: web page, content script, xVault frame, background, your server">
+      <defs><marker id="c" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="var(--faint)"/></marker></defs>
+      <rect class="zone" x="10" y="20" width="400" height="210" rx="14"/><text class="tl" x="26" y="44">The website's tab</text>
+      <rect class="box dim" x="30" y="60" width="160" height="60" rx="12"/><text class="t" x="110" y="86" text-anchor="middle">Web page</text><text class="ts" x="110" y="103" text-anchor="middle">untrusted</text>
+      <rect class="box" x="230" y="60" width="160" height="60" rx="12"/><text class="t" x="310" y="86" text-anchor="middle">Content script</text><text class="ts" x="310" y="103" text-anchor="middle">finds login fields</text>
+      <rect class="box you" x="230" y="150" width="160" height="60" rx="12"/><text class="t" x="310" y="176" text-anchor="middle">xVault menu frame</text><text class="ts" x="310" y="193" text-anchor="middle">closed shadow root</text>
+      <rect class="box you" x="470" y="90" width="170" height="70" rx="12"/><text class="t" x="555" y="118" text-anchor="middle">Background</text><text class="ts" x="555" y="136" text-anchor="middle">keys in memory only,</text><text class="ts" x="555" y="150" text-anchor="middle">site checks</text>
+      <rect class="box server" x="690" y="90" width="150" height="70" rx="12"/><text class="t" x="765" y="120" text-anchor="middle">Your server</text><text class="ts" x="765" y="138" text-anchor="middle">ciphertext only</text>
+      <path class="ln" d="M190 90 H228" marker-end="url(#c)"/><text class="ts" x="209" y="80" text-anchor="middle">fields</text>
+      <path class="ln you" d="M390 90 H430 V112 H468" marker-end="url(#c)"/>
+      <path class="ln you" d="M390 180 H430 V138 H468" marker-start="url(#c)" marker-end="url(#c)"/>
+      <path class="ln server" d="M640 125 H688" marker-start="url(#c)" marker-end="url(#c)"/>
+    </svg>
+    <figcaption>The page never talks to the background. The menu that lists your logins is an extension page the website cannot read or restyle.</figcaption>
+  </figure>
+  <ul class="check">
+    <li>Fills only logins saved for the page's own site, compared by registrable domain (<code>accounts.example.com</code> matches <code>example.com</code>, <code>example.com.evil.io</code> does not).</li>
+    <li>Refuses to fill a login form inside a frame from another site.</li>
+    <li>Fills only after you click the xVault button or press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd>, never on page load.</li>
+    <li>Warns in the menu when a page is not using HTTPS.</li>
+    <li>Offers to save a new login or update a changed password after you sign in. Old passwords go to the item's password history.</li>
+    <li>Locks after the auto-lock time (15 minutes by default, set in options), when your computer locks, and when the browser closes.</li>
+  </ul>
+  <div class="callout ok"><strong>Shortcuts</strong><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Y</kbd> opens xVault, and <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> fills the best match for this site. Change them at <code>chrome://extensions/shortcuts</code>.</div>
+</section>
+
+<!-- 9 -->
+<section id="practices">
+  <h2>9. Security checklist</h2>
+  <p class="sub">The setup that makes xVault as strong as it is designed to be.</p>
+  <div class="grid g2">
+    <div class="card">
+      <h4>Secrets</h4>
+      <ul class="check" style="margin-top:10px">
+        <li>Each unseal share in a different place, none in the vault itself</li>
+        <li>Recovery key on paper, away from the shares</li>
+        <li>Master password used nowhere else, 5+ random words</li>
+        <li>A fixed <code>XVAULT_SETUP_TOKEN</code> removed from the environment after setup</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h4>Server</h4>
+      <ul class="check" style="margin-top:10px">
+        <li>HTTPS only, with a domain only on the <code>web</code> service</li>
+        <li><code>XVAULT_SIGNUP_OPEN=false</code> except while adding people</li>
+        <li>Host OS updated, SSH by key only, Dokploy behind a strong login</li>
+        <li>Seal the server when you suspect anything</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h4>Devices</h4>
+      <ul class="check" style="margin-top:10px">
+        <li>Screen lock on every device that runs the vault or extension</li>
+        <li>Lock xVault yourself when stepping away (lock icon)</li>
+        <li>Extension installed only from your own release or build</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h4>Habits</h4>
+      <ul class="check" style="margin-top:10px">
+        <li>Test an unseal after each deploy</li>
+        <li>Compare safety numbers before sharing a workspace</li>
+        <li>Use expiry dates on API keys and certificates and act on the reminders</li>
+      </ul>
+    </div>
+  </div>
+  <div class="callout warn"><strong>Not yet independently reviewed</strong>The cryptography follows published designs and is covered by tests against fixed vectors, but no outside audit has been done yet. Keep an offline backup of anything you cannot afford to lose.</div>
+</section>
+
+<!-- 10 -->
+<section id="backups">
+  <h2>10. Backups</h2>
+  <p class="sub">A backup is only useful with the shares that unseal it.</p>
+  <table>
+    <thead><tr><th>Back up</th><th>Where it lives</th><th>Notes</th></tr></thead>
+    <tbody>
+      <tr><td>Database</td><td><code>pgdata</code> volume</td><td><code>docker compose exec postgres pg_dump -U xvault xvault &gt; xvault.sql</code>. Contains only ciphertext</td></tr>
+      <tr><td>Attachments</td><td><code>attachments</code> volume (<code>/data</code> in the api container)</td><td>Encrypted files, useless without the database</td></tr>
+      <tr><td>Unseal shares</td><td>Your separate places</td><td>Never next to the backups</td></tr>
+      <tr><td>Recovery key</td><td>Paper</td><td>One per account. Each person keeps their own</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- 11 -->
+<section id="glossary">
+  <h2>11. Glossary</h2>
+  <table>
+    <tbody>
+      <tr><td><b>Sealed</b></td><td>The server has no keys in memory and refuses every request except status and unseal.</td></tr>
+      <tr><td><b>Shamir's secret sharing</b></td><td>A way to split a key into N pieces so that any K rebuild it and fewer reveal nothing.</td></tr>
+      <tr><td><b>Zero-knowledge</b></td><td>The server stores your data but cannot read it, because only your devices hold the keys.</td></tr>
+      <tr><td><b>Argon2id</b></td><td>A deliberately slow, memory-hard function that turns your password into keys, so guessing passwords is expensive.</td></tr>
+      <tr><td><b>X-Wing</b></td><td>A key exchange that combines ML-KEM-768 (post-quantum) with X25519 (classical). Secure if either one holds.</td></tr>
+      <tr><td><b>ML-DSA-65 + Ed25519</b></td><td>Post-quantum and classical signatures used together to sign workspace membership.</td></tr>
+      <tr><td><b>Safety number</b></td><td>A short fingerprint of a member's public keys. Compare it out loud to rule out a swapped key.</td></tr>
+      <tr><td><b>XChaCha20-Poly1305</b></td><td>The cipher that encrypts every item and attachment, with a random nonce large enough to never repeat.</td></tr>
+    </tbody>
+  </table>
+  <footer>xVault is free software under the AGPL-3.0. This guide matches the code in this repository; see <code>docs/FORMAT.md</code> for the exact encryption format and <code>SECURITY.md</code> for reporting issues.</footer>
+</section>
+</main>
+</div>
+</body>
+</html>

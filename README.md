@@ -1,33 +1,68 @@
+<div align="center">
+
 # xVault
 
-A self-hosted, zero-knowledge password and secrets manager with post-quantum
-encryption and a Key Vault-style sealed server.
+**A self-hosted, zero-knowledge password and secrets manager with post-quantum encryption and a sealed server.**
 
-- **End-to-end encrypted.** Every item is encrypted in your browser. The server
-  stores only ciphertext and cannot read your vault, even when unsealed.
-- **Post-quantum.** Keys are shared with X-Wing (ML-KEM-768 + X25519) and signed
-  with ML-DSA-65 + Ed25519. Data uses XChaCha20-Poly1305; passwords are
-  stretched with Argon2id.
-- **Seal and unseal.** The server starts sealed after every restart. Its root
-  key is split into Shamir shares (default 2 of 3) and nothing is served until
-  enough shares are entered.
-- **Self-hostable.** One Docker Compose file for Dokploy, plain Docker or Caddy.
+[Setup and security guide](docs/guide.html) · [Encryption format](docs/FORMAT.md) · [Security policy](SECURITY.md) · [Releases](https://github.com/FOZAEL/xVault/releases)
 
-> Status: milestone M1 (sealed server, one user, logins and secure notes in the
-> web vault). Not yet independently reviewed; see [SECURITY.md](SECURITY.md).
+![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-059669)
+![Post-quantum](https://img.shields.io/badge/crypto-ML--KEM--768%20%2B%20ML--DSA--65-2563eb)
+![Self-hosted](https://img.shields.io/badge/deploy-Docker%20Compose%20%7C%20Dokploy-18181b)
 
-## Layout
+</div>
 
-| Path | What |
-|------|------|
-| `packages/crypto` | Shared TypeScript crypto (web vault and Chrome extension) |
-| `apps/web` | React + Vite + Tailwind web vault, served by nginx |
-| `apps/extension` | Chrome extension (Manifest V3): unlock, search, copy, TOTP, in-page fill, save prompts |
-| `server` | Go API: seal/unseal, accounts, items; PostgreSQL |
-| `testvectors/v1.json` | Cross-language vectors both sides test against |
-| `docs/FORMAT.md` | Envelope and key hierarchy specification |
+---
 
-## Run it locally
+xVault keeps logins, API keys, SSH keys, certificates, cards and other secrets in a vault that is
+encrypted on your device before anything reaches the server. The server itself is sealed like a key
+vault: after every restart it holds no keys until you unseal it with a quorum of key shares.
+
+> [!IMPORTANT]
+> **New here? Read the [setup and security guide](docs/guide.html) first.** It explains what the
+> setup token, unseal shares, master password and recovery key are for, with diagrams and a
+> "what to do when…" section for lost passwords, lost shares, reboots and stolen devices.
+> Download the file and open it in a browser. GitHub shows HTML files as source.
+
+## Features
+
+| | |
+|---|---|
+| **Zero-knowledge** | Items are encrypted in the browser or extension. The server stores ciphertext and cannot read your vault, even while unsealed. |
+| **Post-quantum** | Keys are shared with X-Wing (ML-KEM-768 + X25519) and signed with ML-DSA-65 + Ed25519. Data uses XChaCha20-Poly1305 and passwords are stretched with Argon2id (256 MiB). |
+| **Seal and unseal** | The root key is split into Shamir shares (2 of 3 by default). Restarts, crashes and redeploys leave the server sealed until enough shares are entered. |
+| **14 item types** | Login, API key, secret, SSH key, PGP key, certificate, database, server, crypto wallet, card, identity, Wi-Fi, secure note and recovery codes, plus custom fields. |
+| **Built for developers** | TOTP codes, expiry reminders for keys and certificates, `.env` export, version and password history, and encrypted attachments up to 100 MB. |
+| **Workspaces** | Personal and shared workspaces with signed membership, safety numbers to verify people, roles, and key rotation when someone is removed. |
+| **Chrome extension** | Unlock, search, copy, TOTP, in-page fill for the page's own site, save and update prompts, and auto-lock. |
+| **Easy to host** | One Docker Compose file for Dokploy, plain Docker or Caddy. A read-only, distroless API behind nginx with a strict CSP. |
+
+## How it works
+
+```mermaid
+flowchart LR
+  subgraph Device["Your device: vault lock"]
+    MP[Master password] -->|Argon2id + HKDF| WK[Wrap key]
+    RK[Recovery key, 24 words] --> AK
+    WK --> AK[Account key]
+    AK --> WS[Workspace keys] --> IK[Item keys] --> CT[Encrypted items]
+  end
+  subgraph Server["Server: server lock"]
+    S1[Share] & S2[Share] -->|2 of 3| ROOT[Root key, memory only]
+    ROOT --> DK[Data key]
+  end
+  CT -->|HTTPS| DK
+  DK --> DB[(PostgreSQL, double-wrapped ciphertext)]
+```
+
+| Secret | What it is for | Shown | If you lose it |
+|---|---|---|---|
+| **Setup token** | Proves you deployed the server; needed to initialize it and create the owner | In the `api` log until setup is done | Restart the container to print a new one (before setup only) |
+| **Unseal shares** | Rebuild the server's root key after every restart | Once, at initialization | Fine while enough remain. Below the threshold the data is unrecoverable |
+| **Master password** | Unlocks your vault on every device; never sent to the server | You choose it | Use the recovery key to set a new one |
+| **Recovery key** | A second way into your vault, used only to reset the master password | Once, at sign-up | Fine while you know the password. Lose both and the vault is gone |
+
+## Quick start (local)
 
 ```sh
 cp .env.example .env          # set POSTGRES_PASSWORD (and XVAULT_SETUP_TOKEN if you like)
@@ -35,70 +70,103 @@ docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --build
 docker compose logs api | grep "setup token"   # unless you set XVAULT_SETUP_TOKEN
 ```
 
-Open http://localhost:8080 and follow the setup screen:
+Open http://localhost:8080, then:
 
-1. Enter the setup token, initialize, and save the three unseal shares
-   (separately, offline).
-2. Unseal with two of them.
+1. Enter the setup token, initialize, and save the three unseal shares in three separate places.
+2. Unseal with two of them. This proves your copies work before any data exists.
 3. Create the owner account and write down the 24-word recovery key.
 
-After any restart the server is sealed again; unseal in the browser or with
-`docker compose exec api /xvault unseal`.
+After any restart, unseal again in the browser or with `docker compose exec api /xvault unseal`.
 
 ## Deploy on Dokploy
 
-1. Create a **Compose** application from this repository (compose path
-   `docker-compose.yml`) and enable **Isolated Deployments**.
-2. In **Environment**, set `POSTGRES_PASSWORD` (and optionally
-   `XVAULT_SETUP_TOKEN`).
-3. In **Domains**, add your domain on service `web`, container port `8080`,
-   with HTTPS and Let's Encrypt. Point an A record at the server.
-4. Deploy, read the setup token from the `api` logs, and finish setup in the
-   browser.
+1. Create a **Compose** service (not an Application) from this repository, compose path
+   `./docker-compose.yml`, and turn on **Isolated Deployments**.
+2. In **Environment**, set `POSTGRES_PASSWORD` to a long random value. Optionally set `XVAULT_SETUP_TOKEN`,
+   and keep `XVAULT_SIGNUP_OPEN=false`.
+3. In **Domains**, add your domain on service `web`, container port `8080`, with HTTPS and Let's Encrypt.
+   Point an A record at the server. Do not add domains for `api` or `postgres`.
+4. Deploy, read the setup token from the `api` logs, and finish setup in the browser.
 
-## Self-host without Dokploy
+The [guide](docs/guide.html) has the full settings table.
+
+### Without Dokploy
 
 ```sh
 XVAULT_DOMAIN=vault.example.com docker compose -f docker-compose.yml -f docker-compose.caddy.yml up -d --build
 ```
 
+### Configuration
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `POSTGRES_PASSWORD` | (required) | Database password |
+| `XVAULT_SETUP_TOKEN` | random, printed in the log | Token for first-run setup |
+| `XVAULT_SIGNUP_OPEN` | `false` | Let more people create accounts, for example for shared workspaces |
+| `XVAULT_DOMAIN` | | Domain for the Caddy override |
+| `XVAULT_HTTP_PORT` | `8080` | Host port for the local override |
+
 ## Chrome extension
 
 **From a release (easiest):**
 
-1. Open the [latest release](https://github.com/FOZAEL/xVault/releases/latest) and download `xvault-extension-vX.Y.Z.zip`
-   (optionally check it against the `.sha256` file next to it: `sha256sum -c xvault-extension-vX.Y.Z.zip.sha256`).
-2. Unzip it into a folder you will keep. Chrome loads the extension from that folder, so do not delete it.
-3. Open `chrome://extensions`, turn on **Developer mode** (top right), click **Load unpacked** and pick the unzipped folder.
-4. To update, unzip the new release over the same folder and click the reload icon on the xVault card.
+1. Open the [latest release](https://github.com/FOZAEL/xVault/releases/latest) and download
+   `xvault-extension-vX.Y.Z.zip`. If you like, check it with `sha256sum -c xvault-extension-vX.Y.Z.zip.sha256`.
+2. Unzip it into a folder you will keep. Chrome loads the extension from that folder.
+3. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and pick the folder.
+4. In the extension's options, enter your server address and allow access when Chrome asks.
+   The extension only talks to that one server.
+5. To update, unzip the new release over the same folder and click the reload icon on the xVault card.
 
 **From source:** run `pnpm --filter @xvault/extension build` and load `apps/extension/dist` the same way.
 
-**Publishing a release:** push a version tag, for example `git tag v0.2.0 && git push origin v0.2.0`. The
-`release` workflow builds the extension, stamps the tag's version into the manifest, and attaches the zip and its
-SHA-256 to a GitHub Release. Tags with a suffix (`v0.2.0-beta.1`) become pre-releases.
+What it does:
 
-After loading it, open the extension's options, enter your server address (for example `https://xvault.example.com`) and allow
-access when Chrome asks. The extension only talks to that one server.
+- Keys stay in memory and `chrome.storage.session`, never on disk. They are wiped on lock, after the
+  auto-lock timeout (15 minutes by default), when the computer locks or the browser closes.
+- Click the xVault button in a login field, or press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd>, to fill.
+  It fills only logins saved for the page's site (registrable domain) and refuses frames from another site.
+- After you sign in with a new or changed password, it offers to save or update it.
 
-- Unlock with your master password. Keys stay in memory and `chrome.storage.session` (never on disk)
-  and are wiped on lock, after the auto-lock timeout (15 minutes by default), when the computer locks or the browser closes.
-- Click the xVault button in a login field, or press Ctrl+Shift+L, to fill. xVault fills only logins saved for the
-  page's site (registrable domain) and refuses frames from another site.
-- After you sign in with a new or changed password, xVault offers to save or update it.
+## Repository layout
+
+| Path | What |
+|---|---|
+| `packages/crypto` | Shared TypeScript crypto used by the web vault and the extension |
+| `apps/web` | React + Vite + Tailwind web vault, served by nginx |
+| `apps/extension` | Chrome extension (Manifest V3) |
+| `server` | Go API: seal and unseal, accounts, items, workspaces, attachments; PostgreSQL |
+| `testvectors/v1.json` | Cross-language vectors that the TypeScript and Go code both test against |
+| `docs/guide.html` | Visual setup and security guide |
+| `docs/FORMAT.md` | Envelope and key hierarchy specification |
 
 ## Develop
 
 ```sh
 pnpm install
 pnpm --filter @xvault/crypto test     # TypeScript crypto + vectors
-cd server && go test ./...            # Go (1.27+)
+cd server && go test ./...            # Go 1.27+
 pnpm --filter @xvault/web dev         # web vault on :5173, proxies to the API on :8080
 pnpm e2e                              # full flow against a fresh local stack
-XV_PASSWORD=... pnpm --filter @xvault/extension test:e2e   # extension in Chromium against the local stack
+XV_PASSWORD=... pnpm --filter @xvault/extension test:e2e   # extension in Chrome against the local stack
 ```
+
+### Releasing
+
+Push a version tag, for example `git tag v0.2.0 && git push origin v0.2.0`. The `release` workflow builds
+the extension, stamps the version into its manifest, and attaches the zip and its SHA-256 to a GitHub
+Release. Tags with a suffix (`v0.2.0-beta.1`) become pre-releases.
+
+## Status
+
+Milestones M0 to M4 are done: crypto, sealed server, web vault, all item types, workspaces and the Chrome
+extension. Next up are rekeying unseal shares, new recovery keys, two-factor sign-in and an audit log.
+
+> [!WARNING]
+> The cryptography follows published designs and is tested against fixed vectors, but it has not had an
+> independent review yet. Keep an offline backup of anything you cannot afford to lose. See
+> [SECURITY.md](SECURITY.md) to report a problem.
 
 ## License
 
-[AGPL-3.0](LICENSE). If you run a modified xVault for others, you must share
-your changes.
+[AGPL-3.0](LICENSE). If you run a modified xVault for others, you must share your changes.
