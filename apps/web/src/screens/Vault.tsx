@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlarmClock, KeyRound, Layers, Lock, Plus, Search, Settings2, ShieldOff, Star, Trash2, UserCog } from "lucide-react";
+import { AlarmClock, FileUp, KeyRound, Layers, Lock, Plus, Search, Settings2, ShieldOff, Star, Trash2, UserCog } from "lucide-react";
 import {
   TEMPLATES, decryptItem, encryptItem, uuidv7, expiryState, searchText, templateFor, randomBytes, toB64url, fromB64url,
   encryptAttachment, decryptAttachment, MAX_ATTACHMENT, wipe, refreshWorkspaces,
@@ -13,6 +13,7 @@ import { ItemEditor } from "../components/ItemEditor";
 import { ItemIcon, ItemView, ExpiryBadge, type Row } from "../components/ItemView";
 import { HistoryModal, PasswordModal, RepromptModal, SealModal, TypePicker } from "../components/VaultModals";
 import { Button, ErrorText, Input, Logo, Spinner, cx, errMsg } from "../components/ui";
+import { ImportModal } from "../components/ImportModal";
 import { MoveModal, NewWorkspaceModal, WorkspaceSettings, WorkspaceSwitcher } from "../components/Workspaces";
 
 type Filter = { kind: "all" } | { kind: "favorites" } | { kind: "expiring" } | { kind: "trash" } | { kind: "type"; type: string };
@@ -31,7 +32,7 @@ export function VaultScreen({ session, onLock, onSealed }: { session: Session; o
   const [selected, setSelected] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ id: string | null; draft: Item } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [modal, setModal] = useState<"seal" | "password" | "new" | "history" | "newws" | "wssettings" | "move" | null>(null);
+  const [modal, setModal] = useState<"seal" | "password" | "new" | "history" | "newws" | "wssettings" | "move" | "import" | null>(null);
   const [reprompt, setReprompt] = useState<((ok: boolean) => void) | null>(null);
 
   const decrypt = useCallback(
@@ -224,6 +225,9 @@ export function VaultScreen({ session, onLock, onSealed }: { session: Session; o
         </nav>
         <div className="mt-auto space-y-0.5 border-t border-zinc-200 pt-3 dark:border-zinc-800">
           <div className="truncate px-2 pb-2 text-xs text-zinc-500">{session.account.email}</div>
+          <Button variant="ghost" size="sm" className="w-full justify-start" onClick={() => setModal("import")}>
+            <FileUp className="size-4" /> Import passwords
+          </Button>
           <Button variant="ghost" size="sm" className="w-full justify-start" onClick={() => setModal("password")}>
             <UserCog className="size-4" /> Change password
           </Button>
@@ -364,6 +368,9 @@ export function VaultScreen({ session, onLock, onSealed }: { session: Session; o
         />
       )}
       {modal === "seal" && <SealModal session={session} onClose={() => setModal(null)} onSealed={onSealed} />}
+      {modal === "import" && (
+        <ImportModal workspaces={workspaces} defaultWs={wsId} rows={rows ?? []} onImported={upsert} onClose={() => setModal(null)} />
+      )}
       {modal === "password" && <PasswordModal session={session} onClose={() => setModal(null)} />}
       {reprompt && (
         <RepromptModal

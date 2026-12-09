@@ -141,8 +141,39 @@ function Vault({ status, onLock }: { status: Status; onLock: () => void }) {
       }
     >
       <ErrorText>{error}</ErrorText>
+      <BrowserPmHint />
       {data && <ItemList data={data} ws={data.workspaces.some((w) => w.id === wsFilter) ? wsFilter : ALL} onWs={chooseWs} open={(id) => setView({ name: "item", id })} />}
     </Shell>
+  );
+}
+
+/** One-time nudge to switch off the browser's own password saving (done in options). */
+function BrowserPmHint() {
+  const [show, setShow] = useState(false);
+  useEffect(() => {
+    (async () => {
+      const { browserPmHintDismissed } = await chrome.storage.local.get("browserPmHintDismissed");
+      if (browserPmHintDismissed) return;
+      if (await chrome.permissions.contains({ permissions: ["privacy"] })) {
+        const d = await chrome.privacy.services.passwordSavingEnabled.get({});
+        if (!d.value || d.levelOfControl === "not_controllable") return;
+      }
+      setShow(true);
+    })();
+  }, []);
+  if (!show) return null;
+  const dismiss = () => {
+    chrome.storage.local.set({ browserPmHintDismissed: true });
+    setShow(false);
+  };
+  return (
+    <div className="mx-3 mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
+      <p>Your browser is still saving passwords too. Turn it off so only xVault keeps them.</p>
+      <div className="mt-2 flex gap-2">
+        <Button size="sm" onClick={() => { chrome.runtime.openOptionsPage(); dismiss(); }}>Turn it off</Button>
+        <Button size="sm" variant="ghost" onClick={dismiss}>Not now</Button>
+      </div>
+    </div>
   );
 }
 

@@ -53,6 +53,7 @@ const dir = mkdtempSync(join(tmpdir(), "xv-ext-"));
 cpSync(new URL("../dist", import.meta.url), dir, { recursive: true });
 const m = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
 m.host_permissions = ["http://localhost/*"];
+m.permissions = [...m.permissions, "privacy"]; // granted up front: tests cannot click Chrome's permission prompt
 writeFileSync(join(dir, "manifest.json"), JSON.stringify(m));
 const profile = mkdtempSync(join(tmpdir(), "xv-prof-"));
 // Branded Chrome (137+) ignores --load-extension; load through CDP instead, which
@@ -79,6 +80,16 @@ try {
   const bad = await send({ type: "setServer", url: "http://example.com" });
   assert(!bad.ok, "plain http to a remote host must be refused");
   step("server configured, http to non-local hosts refused");
+
+  await opt.reload();
+  await opt.getByRole("button", { name: "Turn off browser password saving" }).click();
+  await opt.getByText(/^Turned off/).waitFor();
+  const saving = await sw.evaluate(() => chrome.privacy.services.passwordSavingEnabled.get({}));
+  assert(saving.value === false, "browser password saving turned off");
+  await opt.getByRole("button", { name: "Turn it back on" }).click();
+  await opt.getByRole("button", { name: "Turn off browser password saving" }).waitFor();
+  await sw.evaluate(() => chrome.storage.local.remove("browserPmHintDismissed"));
+  step("options page turns the browser's password saving off and back on");
 
   const popup = await ctx.newPage();
   await popup.setViewportSize({ width: 360, height: 520 });
@@ -146,7 +157,8 @@ try {
     await save.getByRole("button", { name: "Update" }).waitFor();
     await page.screenshot({ path: join(SHOTS, "save.png") });
   }
-  await save.getByRole("button", { name: "Update" }).click();
+  // The prompt removes its own frame on success, which can leave a normal click waiting on a detached frame.
+  await save.getByRole("button", { name: "Update" }).dispatchEvent("click");
   let updated = "";
   for (let i = 0; i < 50 && updated !== "new-password-2"; i++) {
     await page.waitForTimeout(200);

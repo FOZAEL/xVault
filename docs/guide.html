@@ -142,6 +142,7 @@
     <li><a href="#seal">Sealing and unsealing</a></li>
     <li><a href="#scenarios">What to do when…</a></li>
     <li><a href="#extension">Chrome extension</a></li>
+    <li><a href="#import">Move in from your browser</a></li>
     <li><a href="#practices">Security checklist</a></li>
     <li><a href="#backups">Backups</a></li>
     <li><a href="#glossary">Glossary</a></li>
@@ -480,9 +481,35 @@ docker compose exec api /xvault status</code></pre>
   <div class="callout ok"><strong>Shortcuts</strong><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Y</kbd> opens xVault, and <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> fills the best match for this site. Change them at <code>chrome://extensions/shortcuts</code>.</div>
 </section>
 
+<!-- import -->
+<section id="import">
+  <h2>9. Move in from your browser</h2>
+  <p class="sub">Bring your saved passwords over, then switch the browser's own password manager off so only xVault keeps them.</p>
+  <ol class="steps">
+    <li><b>Export from the browser or app</b>Use the table below. The export is a plain-text file, so do this on your own computer and keep the file out of synced folders.</li>
+    <li><b>Import into xVault</b>In the web vault, choose <b>Import passwords</b> in the sidebar and pick the file. xVault recognises the format, shows how many items it found, skips exact duplicates (same site, username and password), and lets you choose the workspace. The file is parsed and encrypted in your browser; it is never uploaded as it is.</li>
+    <li><b>Delete the export</b>Delete the file and empty the trash or recycle bin.</li>
+    <li><b>Turn off the browser's password manager</b>In the extension's options, click <b>Turn off browser password saving</b> (Chrome, Edge, Brave and other Chromium browsers). The popup reminds you once if it is still on. For other browsers, use the table.</li>
+    <li><b>Delete the browser's copies</b>Once you have checked the import, delete the passwords stored in the browser so they are not left behind.</li>
+  </ol>
+  <table>
+    <thead><tr><th>Browser or app</th><th>Export</th><th>Turn off saving</th></tr></thead>
+    <tbody>
+      <tr><td>Chrome</td><td><code>chrome://password-manager/settings</code> → Export passwords → Download file</td><td>Same page: Offer to save passwords and Sign in automatically off</td></tr>
+      <tr><td>Edge</td><td><code>edge://settings/passwords</code> (newer: Wallet → Passwords) → ••• → Export passwords</td><td>Offer to save passwords off</td></tr>
+      <tr><td>Brave, Opera, Vivaldi</td><td>Settings → Autofill → Password manager → Export</td><td>Offer to save passwords off</td></tr>
+      <tr><td>Firefox</td><td><code>about:logins</code> → ••• → Export passwords</td><td><code>about:preferences#privacy</code>: untick Ask to save passwords</td></tr>
+      <tr><td>Safari, Apple Passwords</td><td>Passwords app → File → Export All Passwords to File</td><td>Safari → Settings → AutoFill: untick User names and passwords</td></tr>
+      <tr><td>Bitwarden</td><td>Tools → Export vault → <b>.json</b> or <b>.csv</b> (not the encrypted JSON)</td><td>Remove its extension</td></tr>
+      <tr><td>1Password, LastPass</td><td>Export as CSV</td><td>Remove its extension</td></tr>
+    </tbody>
+  </table>
+  <div class="callout ok"><strong>What gets imported</strong>Logins with their websites, notes and authenticator keys (when the export has them), plus secure notes, cards and identities from Bitwarden JSON. Other CSV files work if they have url, username and password columns.</div>
+</section>
+
 <!-- 9 -->
 <section id="practices">
-  <h2>9. Security checklist</h2>
+  <h2>10. Security checklist</h2>
   <p class="sub">The setup that makes xVault as strong as it is designed to be.</p>
   <div class="grid g2">
     <div class="card">
@@ -525,7 +552,7 @@ docker compose exec api /xvault status</code></pre>
 
 <!-- 10 -->
 <section id="backups">
-  <h2>10. Backups</h2>
+  <h2>11. Backups</h2>
   <p class="sub">A backup is only useful with the shares that unseal it.</p>
   <table>
     <thead><tr><th>Back up</th><th>Where it lives</th><th>Notes</th></tr></thead>
@@ -540,7 +567,7 @@ docker compose exec api /xvault status</code></pre>
 
 <!-- 11 -->
 <section id="glossary">
-  <h2>11. Glossary</h2>
+  <h2>12. Glossary</h2>
   <table>
     <tbody>
       <tr><td><b>Sealed</b></td><td>The server has no keys in memory and refuses every request except status and unseal.</td></tr>

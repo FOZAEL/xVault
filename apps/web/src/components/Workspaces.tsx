@@ -14,14 +14,14 @@ export function WorkspaceSwitcher({ workspaces, value, onChange, onNew }: {
   workspaces: UnlockedWorkspace[];
   value: string;
   onChange: (id: string) => void;
-  onNew: () => void;
+  onNew?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const root = useRef<HTMLDivElement>(null);
   const items = useRef<(HTMLButtonElement | null)[]>([]);
   const current = workspaces.find((w) => w.id === value) ?? workspaces[0]!;
-  const count = workspaces.length + 1; // + "New workspace"
+  const count = workspaces.length + (onNew ? 1 : 0); // + "New workspace"
 
   useEffect(() => {
     if (!open) return;
@@ -35,7 +35,7 @@ export function WorkspaceSwitcher({ workspaces, value, onChange, onNew }: {
 
   const pick = (i: number) => {
     setOpen(false);
-    if (i === workspaces.length) onNew();
+    if (i === workspaces.length) onNew?.();
     else onChange(workspaces[i]!.id);
   };
   const Icon = (w: UnlockedWorkspace) => (w.meta.kind === "personal" ? User : Users);
@@ -110,8 +110,8 @@ export function WorkspaceSwitcher({ workspaces, value, onChange, onNew }: {
               );
             })}
           </div>
-          <div className="my-1 border-t border-zinc-100 dark:border-zinc-800" />
-          <button
+          {onNew && <div className="my-1 border-t border-zinc-100 dark:border-zinc-800" />}
+          {onNew && <button
             ref={(el) => { items.current[workspaces.length] = el; }}
             type="button"
             tabIndex={active === workspaces.length ? 0 : -1}
@@ -123,7 +123,7 @@ export function WorkspaceSwitcher({ workspaces, value, onChange, onNew }: {
             )}
           >
             <Plus className="size-4 shrink-0 text-zinc-400" /> New workspace
-          </button>
+          </button>}
         </div>
       )}
     </div>
