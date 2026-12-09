@@ -528,6 +528,16 @@ async function handlePage(msg: PageRequest, sender: chrome.runtime.MessageSender
       await sync(true);
       return null;
     }
+    case "trashItem": {
+      needUnlocked();
+      const rec = items.find((i) => i.id === msg.id);
+      const ws = rec && session!.account.workspaces.find((w) => w.id === rec.workspace_id);
+      if (!rec || !ws || !decrypt(rec)) throw new Error("Item not found");
+      if (ws.role === "viewer") throw new Error(`You can only view "${ws.meta.name}".`);
+      await api("DELETE", `/api/items/${rec.id}`);
+      await sync(true);
+      return null;
+    }
     case "setArchived": {
       needUnlocked();
       const rec = items.find((i) => i.id === msg.id);

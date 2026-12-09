@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { StrictMode, useCallback, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { Archive, ArchiveRestore, ArrowLeft, Check, ChevronsUpDown, ExternalLink, KeyRound, Layers, Lock, Plus, RefreshCw, Search, Settings, Star, User, Users, Wand2 } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowLeft, Check, Trash2, ChevronsUpDown, ExternalLink, KeyRound, Layers, Lock, Plus, RefreshCw, Search, Settings, Star, User, Users, Wand2 } from "lucide-react";
 import { TEMPLATES, generatePassphrase, generatePassword, templateFor, type Item } from "@xvault/crypto";
 import { iconFor } from "../shared/icons";
 import { send, type ItemSummary, type Status, type WorkspaceSummary } from "../shared/messages";
 import { Button, CopyButton, ErrorText, Favicon, Field, Input, Logo, PasswordInput, copySecret, cx } from "../shared/ui";
 import { usePrivacyScreen } from "../shared/privacy";
+import { SlideToConfirm } from "../shared/SlideToConfirm";
 import "../shared/styles.css";
 
 type ListData = { all: ItemSummary[]; suggested: string[]; site: string | null; workspaces: WorkspaceSummary[] };
@@ -320,6 +321,7 @@ function Row({ item, onClick, fill, showWs }: { item: ItemSummary; onClick: () =
 function ItemDetail({ id, canFill, onBack }: { id: string; canFill: boolean; onBack: () => void }) {
   const [state, setState] = useState<{ item: Item; summary: ItemSummary } | null>(null);
   const [error, setError] = useState("");
+  const [confirmTrash, setConfirmTrash] = useState(false);
   useEffect(() => {
     send<{ item: Item; summary: ItemSummary }>({ type: "get", id }).then(setState, (e: Error) => setError(e.message));
   }, [id]);
@@ -356,6 +358,23 @@ function ItemDetail({ id, canFill, onBack }: { id: string; canFill: boolean; onB
             setError(e instanceof Error ? e.message : String(e));
           }
         }}>{summary.archived ? <><ArchiveRestore className="size-4" /> Unarchive</> : <><Archive className="size-4" /> Archive</>}</Button>
+        {confirmTrash ? (
+          <div className="space-y-2">
+            <p className="text-xs text-zinc-500">Moves "{item.name}" to Trash. You can restore it from the web vault for 30 days.</p>
+            <SlideToConfirm label="Slide to move to trash" onConfirm={async () => {
+              try {
+                await send({ type: "trashItem", id });
+                onBack();
+              } catch (e) {
+                setError(e instanceof Error ? e.message : String(e));
+                setConfirmTrash(false);
+              }
+            }} />
+            <button type="button" onClick={() => setConfirmTrash(false)} className="w-full text-center text-xs text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200">Cancel</button>
+          </div>
+        ) : (
+          <Button variant="ghost" className="w-full text-red-600" onClick={() => setConfirmTrash(true)}><Trash2 className="size-4" /> Move to trash</Button>
+        )}
         {canFill && summary.canFill && (
           <Button className="w-full" onClick={async () => {
             try {

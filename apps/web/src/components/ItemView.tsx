@@ -7,6 +7,8 @@ import {
 import { iconFor } from "../lib/icons";
 import { Badge, Button, CopyButton, cx } from "./ui";
 import { TotpCode } from "./Totp";
+import { Modal } from "./Modal";
+import { SlideToConfirm } from "./SlideToConfirm";
 
 export interface Row {
   rec: ItemRecord;
@@ -105,6 +107,7 @@ export function ItemView({
 }) {
   const p = row.plain;
   const [busy, setBusy] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<"del" | "purge" | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const run = (key: string, fn: () => Promise<void>) => async () => {
@@ -145,7 +148,7 @@ export function ItemView({
                 <Button variant="secondary" size="sm" onClick={run("restore", onRestore)} loading={busy === "restore"}>
                   <RotateCcw className="size-4" /> Restore
                 </Button>
-                <Button variant="ghost" size="sm" onClick={run("purge", onPurge)} loading={busy === "purge"} className="text-red-600">
+                <Button variant="ghost" size="sm" onClick={() => setConfirm("purge")} loading={busy === "purge"} className="text-red-600">
                   Delete forever
                 </Button>
               </>
@@ -174,7 +177,7 @@ export function ItemView({
                       <ArrowRightLeft className="size-4" />
                     </Button>
                   )}
-                  <Button variant="ghost" size="sm" onClick={run("del", onDelete)} aria-label="Move to trash" title="Move to trash">
+                  <Button variant="ghost" size="sm" onClick={() => setConfirm("del")} aria-label="Move to trash" title="Move to trash">
                     <Trash2 className="size-4" />
                   </Button>
                 </>
@@ -276,6 +279,25 @@ export function ItemView({
       <p className="mt-6 text-xs text-zinc-400">
         Revision {row.rec.revision} · created {new Date(row.rec.created_at).toLocaleDateString()} · updated {new Date(row.rec.updated_at).toLocaleString()}
       </p>
+      {confirm && (
+        <Modal title={confirm === "del" ? "Move to trash?" : "Delete forever?"} onClose={() => setConfirm(null)}>
+          <div className="space-y-4">
+            <p className="text-sm text-zinc-600 dark:text-zinc-400">
+              {confirm === "del"
+                ? <>"{p.name || "Untitled"}" goes to Trash. You can restore it for 30 days.</>
+                : <>"{p.name || "Untitled"}" and its history and attachments are deleted for good. This cannot be undone.</>}
+            </p>
+            <SlideToConfirm
+              label={confirm === "del" ? "Slide to move to trash" : "Slide to delete forever"}
+              onConfirm={async () => {
+                const which = confirm;
+                setConfirm(null);
+                await run(which, which === "del" ? onDelete : onPurge)();
+              }}
+            />
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }

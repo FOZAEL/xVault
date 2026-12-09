@@ -142,6 +142,26 @@ try {
     createdIds.push(rec.id);
   }
   step("popup creates other item types (API key)");
+
+  // Deleting needs a full slide: a click does nothing, dragging all the way moves it to trash.
+  await popup.getByText(apiName).first().click();
+  await popup.getByRole("button", { name: "Move to trash" }).click();
+  const slider = popup.getByRole("slider", { name: "Slide to move to trash" });
+  await slider.click();
+  await popup.waitForTimeout(400);
+  assert((await slider.count()) === 1, "a click alone does not delete");
+  const sb = (await slider.boundingBox())!;
+  const track = (await slider.locator("..").boundingBox())!;
+  await popup.mouse.move(sb.x + sb.width / 2, sb.y + sb.height / 2);
+  await popup.mouse.down();
+  await popup.mouse.move(track.x + track.width + 20, sb.y + sb.height / 2, { steps: 12 });
+  await popup.mouse.up();
+  await popup.getByPlaceholder("Search vault").waitFor();
+  {
+    const sync = await call<{ items: ItemRecord[] }>("GET", "/api/sync", undefined, login.token);
+    assert(!!sync.items.find((r) => r.id === createdIds[0])?.deleted_at, "slid item moved to trash");
+  }
+  step("slide to confirm: a click does nothing, a full slide moves the item to trash");
   if (SHOTS) await popup.screenshot({ path: join(SHOTS, "popup.png") });
 
   // Workspace switcher: shown when there is more than one workspace.

@@ -49,6 +49,7 @@ export type PageRequest =
   | { type: "confirmSave" }
   | { type: "dismissSave"; never?: boolean }
   | { type: "setArchived"; id: string; archived: boolean }
+  | { type: "trashItem"; id: string }
   | { type: "addLogin"; name: string; url: string; username: string; password: string; workspaceId?: string }
   | { type: "sync" }
   | { type: "setPanelEnabled"; enabled: boolean }
