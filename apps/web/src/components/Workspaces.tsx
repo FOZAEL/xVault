@@ -1,13 +1,134 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { useCallback, useEffect, useState } from "react";
-import { BadgeCheck, ShieldAlert, Trash2, UserMinus, UserPlus } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { BadgeCheck, Check, ChevronsUpDown, Plus, ShieldAlert, Trash2, User, UserMinus, UserPlus, Users } from "lucide-react";
 import {
   createWorkspace, encryptWorkspaceMeta, fingerprint, newGrant, rotateWorkspace, verifyMembers, verifyPublicKeys, wrapWorkspaceKeyFor,
   type GrantStatus, type MemberInfo, type PublicKeys, type Role, type UnlockedAccount, type UnlockedWorkspace,
 } from "@xvault/crypto";
 import { api } from "../lib/api";
 import { Modal } from "./Modal";
-import { Badge, Button, ErrorText, Field, Input, Select, Spinner, errMsg } from "./ui";
+import { Badge, Button, ErrorText, Field, Input, Select, Spinner, cx, errMsg } from "./ui";
+
+/** Themed workspace picker (replaces a native select, whose popup ignores the app's theme). */
+export function WorkspaceSwitcher({ workspaces, value, onChange, onNew }: {
+  workspaces: UnlockedWorkspace[];
+  value: string;
+  onChange: (id: string) => void;
+  onNew: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const root = useRef<HTMLDivElement>(null);
+  const items = useRef<(HTMLButtonElement | null)[]>([]);
+  const current = workspaces.find((w) => w.id === value) ?? workspaces[0]!;
+  const count = workspaces.length + 1; // + "New workspace"
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => !root.current?.contains(e.target as Node) && setOpen(false);
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [open]);
+  useEffect(() => {
+    if (open) items.current[active]?.focus();
+  }, [open, active]);
+
+  const pick = (i: number) => {
+    setOpen(false);
+    if (i === workspaces.length) onNew();
+    else onChange(workspaces[i]!.id);
+  };
+  const Icon = (w: UnlockedWorkspace) => (w.meta.kind === "personal" ? User : Users);
+
+  return (
+    <div ref={root} className="relative min-w-0 flex-1">
+      <button
+        type="button"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={`Workspace: ${current.meta.name}`}
+        onClick={() => {
+          setActive(Math.max(0, workspaces.indexOf(current)));
+          setOpen((o) => !o);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+            e.preventDefault();
+            setActive(Math.max(0, workspaces.indexOf(current)));
+            setOpen(true);
+          }
+        }}
+        className={cx(
+          "flex h-9 w-full items-center gap-2 rounded-lg border px-2 text-left text-sm font-medium outline-none transition",
+          "border-zinc-200 hover:bg-zinc-50 focus-visible:ring-2 focus-visible:ring-emerald-500/50 dark:border-zinc-800 dark:hover:bg-zinc-800/60",
+          open && "bg-zinc-50 dark:bg-zinc-800/60",
+        )}
+      >
+        {(() => { const I = Icon(current); return <I className="size-4 shrink-0 text-zinc-400" />; })()}
+        <span className="min-w-0 flex-1 truncate">{current.meta.name}</span>
+        <ChevronsUpDown className="size-3.5 shrink-0 text-zinc-400" />
+      </button>
+      {open && (
+        <div
+          role="listbox"
+          aria-label="Workspaces"
+          onKeyDown={(e) => {
+            if (e.key === "Escape") { e.preventDefault(); setOpen(false); (root.current?.firstChild as HTMLElement | null)?.focus(); }
+            else if (e.key === "ArrowDown") { e.preventDefault(); setActive((a) => (a + 1) % count); }
+            else if (e.key === "ArrowUp") { e.preventDefault(); setActive((a) => (a - 1 + count) % count); }
+            else if (e.key === "Home") { e.preventDefault(); setActive(0); }
+            else if (e.key === "End") { e.preventDefault(); setActive(count - 1); }
+            else if (e.key === "Tab") setOpen(false);
+          }}
+          className="absolute inset-x-0 top-full z-30 mt-1 overflow-hidden rounded-xl border border-zinc-200 bg-white p-1 shadow-lg shadow-zinc-900/10 dark:border-zinc-800 dark:bg-zinc-900 dark:shadow-black/40"
+        >
+          <div className="max-h-72 overflow-y-auto">
+            {workspaces.map((w, i) => {
+              const I = Icon(w);
+              const selected = w.id === current.id;
+              return (
+                <button
+                  key={w.id}
+                  ref={(el) => { items.current[i] = el; }}
+                  type="button"
+                  role="option"
+                  aria-selected={selected}
+                  tabIndex={i === active ? 0 : -1}
+                  onMouseEnter={() => setActive(i)}
+                  onClick={() => pick(i)}
+                  className={cx(
+                    "flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm outline-none",
+                    i === active ? "bg-zinc-100 dark:bg-zinc-800" : "",
+                    selected ? "font-medium text-zinc-900 dark:text-zinc-100" : "text-zinc-600 dark:text-zinc-300",
+                  )}
+                >
+                  <I className="size-4 shrink-0 text-zinc-400" />
+                  <span className="min-w-0 flex-1 truncate">{w.meta.name}</span>
+                  {w.meta.kind === "shared" && w.role !== "owner" && <span className="text-[11px] capitalize text-zinc-400">{w.role}</span>}
+                  {selected && <Check className="size-3.5 shrink-0 text-emerald-500" />}
+                </button>
+              );
+            })}
+          </div>
+          <div className="my-1 border-t border-zinc-100 dark:border-zinc-800" />
+          <button
+            ref={(el) => { items.current[workspaces.length] = el; }}
+            type="button"
+            tabIndex={active === workspaces.length ? 0 : -1}
+            onMouseEnter={() => setActive(workspaces.length)}
+            onClick={() => pick(workspaces.length)}
+            className={cx(
+              "flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm text-zinc-600 outline-none dark:text-zinc-300",
+              active === workspaces.length && "bg-zinc-100 dark:bg-zinc-800",
+            )}
+          >
+            <Plus className="size-4 shrink-0 text-zinc-400" /> New workspace
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function NewWorkspaceModal({ account, onCreated, onClose }: { account: UnlockedAccount; onCreated: (id: string) => Promise<void>; onClose: () => void }) {
   const [name, setName] = useState("");

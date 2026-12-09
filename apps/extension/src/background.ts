@@ -10,7 +10,7 @@ import {
   type AccountBundle, type Item, type ItemRecord, type KdfParams, type UnlockedAccount,
 } from "@xvault/crypto";
 import { siteOf, urlMatches } from "./shared/match";
-import type { ContentCommand, ContentRequest, ItemSummary, PageRequest, Reply, Status } from "./shared/messages";
+import type { ContentCommand, ContentRequest, ItemSummary, PageRequest, Reply, Status, WorkspaceSummary } from "./shared/messages";
 
 const SESSION_KEY = "xv.session";
 const DEFAULT_LOCK_MIN = 15;
@@ -127,6 +127,7 @@ function summarize(rec: ItemRecord, p: Item): ItemSummary {
   const ws = session!.account.workspaces.find((w) => w.id === rec.workspace_id);
   return {
     id: rec.id,
+    workspaceId: rec.workspace_id,
     workspace: ws?.meta.name ?? "",
     type: p.type,
     name: p.name,
@@ -280,7 +281,10 @@ async function handlePage(msg: PageRequest, sender: chrome.runtime.MessageSender
       }
       all.sort((a, b) => a.name.localeCompare(b.name));
       const suggested = msg.pageUrl ? matchesFor(msg.pageUrl).map((m) => m.rec.id) : [];
-      return { all, suggested, site: siteOf(msg.pageUrl) };
+      const workspaces: WorkspaceSummary[] = session!.account.workspaces
+        .map((w) => ({ id: w.id, name: w.meta.name, kind: w.meta.kind, role: w.role }))
+        .sort((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === "personal" ? -1 : 1));
+      return { all, suggested, site: siteOf(msg.pageUrl), workspaces };
     }
     case "get": {
       needUnlocked();
@@ -365,14 +369,16 @@ async function handlePage(msg: PageRequest, sender: chrome.runtime.MessageSender
     }
     case "addLogin":
       needUnlocked();
-      await addLogin(msg.name, msg.url, msg.username, msg.password);
+      await addLogin(msg.name, msg.url, msg.username, msg.password, msg.workspaceId);
       await sync(true);
       return null;
   }
 }
 
-async function addLogin(name: string, url: string, username: string, password: string) {
-  const ws = session!.account.workspaces.find((w) => w.meta.kind === "personal") ?? session!.account.workspaces[0]!;
+async function addLogin(name: string, url: string, username: string, password: string, workspaceId?: string) {
+  const all = session!.account.workspaces;
+  const ws = (workspaceId ? all.find((w) => w.id === workspaceId) : undefined) ?? all.find((w) => w.meta.kind === "personal") ?? all[0]!;
+  if (ws.role === "viewer") throw new Error(`You can only view "${ws.meta.name}".`);
   const id = uuidv7();
   const item: Item = { v: 2, type: "login", name, fields: { username, password }, urls: url ? [url] : [] };
   await api("POST", "/api/items", { id, workspace_id: ws.id, ...encryptItem(ws, id, item) });

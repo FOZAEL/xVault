@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { StrictMode, useCallback, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { ArrowLeft, ExternalLink, KeyRound, Lock, Plus, RefreshCw, Search, Settings, Star, Wand2 } from "lucide-react";
+import { ArrowLeft, Check, ChevronsUpDown, ExternalLink, KeyRound, Layers, Lock, Plus, RefreshCw, Search, Settings, Star, User, Users, Wand2 } from "lucide-react";
 import { generatePassphrase, generatePassword, templateFor, type Item } from "@xvault/crypto";
-import { send, type ItemSummary, type Status } from "../shared/messages";
+import { send, type ItemSummary, type Status, type WorkspaceSummary } from "../shared/messages";
 import { Button, CopyButton, ErrorText, Favicon, Field, Input, Logo, PasswordInput, copySecret, cx } from "../shared/ui";
 import "../shared/styles.css";
+
+type ListData = { all: ItemSummary[]; suggested: string[]; site: string | null; workspaces: WorkspaceSummary[] };
+const ALL = "all";
 
 type View = { name: "list" } | { name: "item"; id: string } | { name: "add" } | { name: "generator" };
 
@@ -88,7 +91,15 @@ function Unlock({ status, onDone }: { status: Status; onDone: () => void }) {
 function Vault({ status, onLock }: { status: Status; onLock: () => void }) {
   const [view, setView] = useState<View>({ name: "list" });
   const [tab, setTab] = useState<chrome.tabs.Tab | null>(null);
-  const [data, setData] = useState<{ all: ItemSummary[]; suggested: string[]; site: string | null } | null>(null);
+  const [data, setData] = useState<ListData | null>(null);
+  const [wsFilter, setWsFilter] = useState<string>(ALL);
+  useEffect(() => {
+    chrome.storage.local.get("popupWorkspace").then((r) => r.popupWorkspace && setWsFilter(r.popupWorkspace as string));
+  }, []);
+  const chooseWs = (id: string) => {
+    setWsFilter(id);
+    chrome.storage.local.set({ popupWorkspace: id });
+  };
   const [error, setError] = useState("");
   const load = useCallback(async (pageUrl?: string) => {
     try {
@@ -111,7 +122,7 @@ function Vault({ status, onLock }: { status: Status; onLock: () => void }) {
   };
 
   if (view.name === "item") return <ItemDetail id={view.id} canFill={!!data?.suggested.includes(view.id)} onBack={() => setView({ name: "list" })} />;
-  if (view.name === "add") return <AddLogin tab={tab} onBack={() => { setView({ name: "list" }); load(tab?.url); }} />;
+  if (view.name === "add") return <AddLogin tab={tab} workspaces={data?.workspaces ?? []} defaultWs={wsFilter} onBack={() => { setView({ name: "list" }); load(tab?.url); }} />;
   if (view.name === "generator") return <GeneratorView onBack={() => setView({ name: "list" })} />;
 
   return (
@@ -130,7 +141,7 @@ function Vault({ status, onLock }: { status: Status; onLock: () => void }) {
       }
     >
       <ErrorText>{error}</ErrorText>
-      {data && <ItemList data={data} open={(id) => setView({ name: "item", id })} />}
+      {data && <ItemList data={data} ws={data.workspaces.some((w) => w.id === wsFilter) ? wsFilter : ALL} onWs={chooseWs} open={(id) => setView({ name: "item", id })} />}
     </Shell>
   );
 }
@@ -144,17 +155,21 @@ function IconBtn({ children, title, onClick }: { children: React.ReactNode; titl
   );
 }
 
-function ItemList({ data, open }: { data: { all: ItemSummary[]; suggested: string[]; site: string | null }; open: (id: string) => void }) {
+function ItemList({ data, ws, onWs, open }: { data: ListData; ws: string; onWs: (id: string) => void; open: (id: string) => void }) {
   const [q, setQ] = useState("");
-  const suggested = useMemo(() => data.all.filter((i) => data.suggested.includes(i.id)), [data]);
+  const inWs = useMemo(() => (ws === ALL ? data.all : data.all.filter((i) => i.workspaceId === ws)), [data, ws]);
+  const suggested = useMemo(() => inWs.filter((i) => data.suggested.includes(i.id)), [data, inWs]);
   const results = useMemo(() => {
     const s = q.trim().toLowerCase();
-    const list = s ? data.all.filter((i) => `${i.name} ${i.subtitle} ${i.urls.join(" ")} ${i.workspace}`.toLowerCase().includes(s)) : data.all;
+    const list = s ? inWs.filter((i) => `${i.name} ${i.subtitle} ${i.urls.join(" ")} ${i.workspace}`.toLowerCase().includes(s)) : inWs;
     return [...list].sort((a, b) => Number(b.favorite) - Number(a.favorite));
-  }, [q, data]);
+  }, [q, inWs]);
   return (
     <div>
-      <div className="sticky top-0 z-10 bg-white p-3 pb-2 dark:bg-zinc-950">
+      <div className="sticky top-0 z-10 space-y-2 bg-white p-3 pb-2 dark:bg-zinc-950">
+        {data.workspaces.length > 1 && (
+          <WorkspacePicker workspaces={data.workspaces} value={ws} onChange={onWs} allowAll />
+        )}
         <div className="relative">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-zinc-400" />
           <Input autoFocus placeholder="Search vault" value={q} onChange={(e) => setQ(e.target.value)} className="pl-8" />
@@ -168,9 +183,51 @@ function ItemList({ data, open }: { data: { all: ItemSummary[]; suggested: strin
         </Section>
       )}
       <Section title={q ? `${results.length} result${results.length === 1 ? "" : "s"}` : "All items"}>
-        {results.map((i) => <Row key={i.id} item={i} onClick={() => open(i.id)} />)}
+        {results.map((i) => <Row key={i.id} item={i} showWs={ws === ALL && data.workspaces.length > 1} onClick={() => open(i.id)} />)}
         {!results.length && <p className="px-4 pb-4 text-xs text-zinc-400">Nothing here yet.</p>}
       </Section>
+    </div>
+  );
+}
+
+function WorkspacePicker({ workspaces, value, onChange, allowAll }: { workspaces: WorkspaceSummary[]; value: string; onChange: (id: string) => void; allowAll?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const options = [...(allowAll ? [{ id: ALL, name: "All workspaces", kind: "all" as const, role: "" }] : []), ...workspaces];
+  const current = options.find((o) => o.id === value) ?? options[0]!;
+  const IconFor = (k: string) => (k === "all" ? Layers : k === "personal" ? User : Users);
+  const CurIcon = IconFor(current.kind);
+  useEffect(() => {
+    if (!open) return;
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && (e.preventDefault(), setOpen(false));
+    window.addEventListener("keydown", esc, true);
+    return () => window.removeEventListener("keydown", esc, true);
+  }, [open]);
+  return (
+    <div className="relative" onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setOpen(false)}>
+      <button type="button" aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen((o) => !o)}
+        className={cx("flex h-9 w-full items-center gap-2 rounded-lg border border-zinc-200 px-2.5 text-left text-sm font-medium hover:bg-zinc-50 focus-visible:outline-2 focus-visible:outline-emerald-500 dark:border-zinc-800 dark:hover:bg-zinc-900", open && "bg-zinc-50 dark:bg-zinc-900")}>
+        <CurIcon className="size-4 shrink-0 text-zinc-400" />
+        <span className="min-w-0 flex-1 truncate">{current.name}</span>
+        <ChevronsUpDown className="size-3.5 shrink-0 text-zinc-400" />
+      </button>
+      {open && (
+        <div role="listbox" className="absolute inset-x-0 top-full z-20 mt-1 max-h-60 overflow-y-auto rounded-xl border border-zinc-200 bg-white p-1 shadow-lg shadow-zinc-900/10 dark:border-zinc-800 dark:bg-zinc-900 dark:shadow-black/40">
+          {options.map((o) => {
+            const I = IconFor(o.kind);
+            const sel = o.id === current.id;
+            return (
+              <button key={o.id} type="button" role="option" aria-selected={sel}
+                onClick={() => { onChange(o.id); setOpen(false); }}
+                className={cx("flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-zinc-100 focus-visible:bg-zinc-100 focus-visible:outline-none dark:hover:bg-zinc-800 dark:focus-visible:bg-zinc-800", sel ? "font-medium" : "text-zinc-600 dark:text-zinc-300")}>
+                <I className="size-4 shrink-0 text-zinc-400" />
+                <span className="min-w-0 flex-1 truncate">{o.name}</span>
+                {o.role === "viewer" && <span className="text-[11px] text-zinc-400">view only</span>}
+                {sel && <Check className="size-3.5 shrink-0 text-emerald-500" />}
+              </button>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
@@ -184,7 +241,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-function Row({ item, onClick, fill }: { item: ItemSummary; onClick: () => void; fill?: boolean }) {
+function Row({ item, onClick, fill, showWs }: { item: ItemSummary; onClick: () => void; fill?: boolean; showWs?: boolean }) {
   const [err, setErr] = useState("");
   return (
     <div className="group flex items-center gap-3 px-3 py-1.5 hover:bg-zinc-50 dark:hover:bg-zinc-900">
@@ -195,7 +252,7 @@ function Row({ item, onClick, fill }: { item: ItemSummary; onClick: () => void; 
             {item.name}
             {item.favorite && <Star className="size-3 fill-amber-400 text-amber-400" />}
           </span>
-          <span className="block truncate text-xs text-zinc-500">{err || item.subtitle || templateFor(item.type).label}</span>
+          <span className="block truncate text-xs text-zinc-500">{err || [item.subtitle || templateFor(item.type).label, showWs ? item.workspace : ""].filter(Boolean).join(" · ")}</span>
         </span>
       </button>
       {fill && item.canFill && (
@@ -310,7 +367,9 @@ function TotpRow({ id, label }: { id: string; label: string }) {
   );
 }
 
-function AddLogin({ tab, onBack }: { tab: chrome.tabs.Tab | null; onBack: () => void }) {
+function AddLogin({ tab, workspaces, defaultWs, onBack }: { tab: chrome.tabs.Tab | null; workspaces: WorkspaceSummary[]; defaultWs: string; onBack: () => void }) {
+  const writable = workspaces.filter((w) => w.role !== "viewer");
+  const [wsId, setWsId] = useState(() => (writable.find((w) => w.id === defaultWs) ?? writable.find((w) => w.kind === "personal") ?? writable[0])?.id ?? "");
   const origin = (() => {
     try {
       const u = new URL(tab?.url ?? "");
@@ -331,7 +390,7 @@ function AddLogin({ tab, onBack }: { tab: chrome.tabs.Tab | null; onBack: () => 
         e.preventDefault();
         setBusy(true);
         try {
-          await send({ type: "addLogin", name: name.trim() || "Login", url: url.trim(), username, password });
+          await send({ type: "addLogin", name: name.trim() || "Login", url: url.trim(), username, password, workspaceId: wsId || undefined });
           onBack();
         } catch (err) {
           setError(err instanceof Error ? err.message : String(err));
@@ -347,8 +406,13 @@ function AddLogin({ tab, onBack }: { tab: chrome.tabs.Tab | null; onBack: () => 
             <Button type="button" variant="secondary" title="Generate" onClick={() => setPassword(generatePassword(20))}><Wand2 className="size-4" /></Button>
           </div>
         </Field>
+        {writable.length > 1 && (
+          <Field label="Workspace">
+            <WorkspacePicker workspaces={writable} value={wsId} onChange={setWsId} />
+          </Field>
+        )}
         <ErrorText>{error}</ErrorText>
-        <Button type="submit" className="w-full" loading={busy}>Save to personal vault</Button>
+        <Button type="submit" className="w-full" loading={busy}>Save to {writable.find((w) => w.id === wsId)?.name ?? "vault"}</Button>
       </form>
     </Shell>
   );

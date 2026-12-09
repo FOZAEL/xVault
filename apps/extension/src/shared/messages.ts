@@ -2,8 +2,16 @@
 // Messages between extension pages (popup, options, in-page frames), the
 // background service worker and content scripts.
 
+export interface WorkspaceSummary {
+  id: string;
+  name: string;
+  kind: "personal" | "shared";
+  role: string;
+}
+
 export interface ItemSummary {
   id: string;
+  workspaceId: string;
   workspace: string;
   type: string;
   name: string;
@@ -38,7 +46,7 @@ export type PageRequest =
   | { type: "pendingSave" }
   | { type: "confirmSave" }
   | { type: "dismissSave" }
-  | { type: "addLogin"; name: string; url: string; username: string; password: string }
+  | { type: "addLogin"; name: string; url: string; username: string; password: string; workspaceId?: string }
   | { type: "sync" };
 
 export type ContentRequest =

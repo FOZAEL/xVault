@@ -91,6 +91,20 @@ try {
   step("unlocked from the popup, items listed");
   if (SHOTS) await popup.screenshot({ path: join(SHOTS, "popup.png") });
 
+  // Workspace switcher: shown when there is more than one workspace.
+  if (acct.workspaces.length > 1) {
+    const other = acct.workspaces.find((w) => w.id !== ws.id)!;
+    await popup.getByRole("button", { name: "All workspaces" }).click();
+    if (SHOTS) await popup.screenshot({ path: join(SHOTS, "popup-workspaces.png") });
+    await popup.getByRole("option", { name: other.meta.name }).click();
+    await popup.waitForTimeout(200);
+    assert((await popup.getByText("Test site").count()) === 0, "other workspace hides personal items");
+    await popup.getByRole("button", { name: other.meta.name }).click();
+    await popup.getByRole("option", { name: "All workspaces" }).click();
+    await popup.getByText("Test site").first().waitFor();
+    step("workspace switcher filters the popup");
+  }
+
   const st = await send({ type: "status" });
   assert(st.ok && !st.data.locked, "status unlocked");
   const stored = await sw.evaluate(() => chrome.storage.local.get(null));

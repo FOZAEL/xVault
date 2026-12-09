@@ -13,7 +13,7 @@ import { ItemEditor } from "../components/ItemEditor";
 import { ItemIcon, ItemView, ExpiryBadge, type Row } from "../components/ItemView";
 import { HistoryModal, PasswordModal, RepromptModal, SealModal, TypePicker } from "../components/VaultModals";
 import { Button, ErrorText, Input, Logo, Spinner, cx, errMsg } from "../components/ui";
-import { MoveModal, NewWorkspaceModal, WorkspaceSettings } from "../components/Workspaces";
+import { MoveModal, NewWorkspaceModal, WorkspaceSettings, WorkspaceSwitcher } from "../components/Workspaces";
 
 type Filter = { kind: "all" } | { kind: "favorites" } | { kind: "expiring" } | { kind: "trash" } | { kind: "type"; type: string };
 
@@ -200,24 +200,16 @@ export function VaultScreen({ session, onLock, onSealed }: { session: Session; o
       <aside className="flex w-60 shrink-0 flex-col border-r border-zinc-200 bg-white px-3 py-4 dark:border-zinc-800 dark:bg-zinc-900">
         <Logo className="px-2" />
         <div className="mt-5 flex items-center gap-1">
-          <select
+          <WorkspaceSwitcher
+            workspaces={workspaces}
             value={wsId}
-            onChange={(e) => {
-              if (e.target.value === "__new") return setModal("newws");
-              setWsId(e.target.value);
+            onNew={() => setModal("newws")}
+            onChange={(id) => {
+              setWsId(id);
               setSelected(null);
               setEditing(null);
             }}
-            className="h-9 min-w-0 flex-1 rounded-lg border border-zinc-200 bg-transparent px-2 text-sm font-medium dark:border-zinc-800"
-            aria-label="Workspace"
-          >
-            {workspaces.map((w) => (
-              <option key={w.id} value={w.id}>
-                {w.meta.name}
-              </option>
-            ))}
-            <option value="__new">+ New workspace…</option>
-          </select>
+          />
           <Button variant="ghost" size="sm" className="w-9 px-0" onClick={() => setModal("wssettings")} aria-label="Workspace settings" title="Workspace settings">
             <Settings2 className="size-4" />
           </Button>
