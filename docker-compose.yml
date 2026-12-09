@@ -1,0 +1,69 @@
+# xVault: one Compose project for Dokploy or plain Docker.
+#
+# Dokploy: create a Compose app from this repo, set the variables from
+#   .env.example in the Environment tab, then add the domain in the Domains
+#   tab pointed at service "web", port 8080. Turn on Isolated Deployments.
+# Plain Docker: see docker-compose.local.yml and docker-compose.caddy.yml.
+name: xvault
+
+services:
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    image: ghcr.io/fozael/xvault-web:${XVAULT_VERSION:-latest}
+    restart: unless-stopped
+    expose:
+      - "8080"
+    depends_on:
+      api:
+        condition: service_started
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+
+  api:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+      args:
+        VERSION: ${XVAULT_VERSION:-dev}
+    image: ghcr.io/fozael/xvault-api:${XVAULT_VERSION:-latest}
+    restart: unless-stopped
+    expose:
+      - "8080"
+    environment:
+      XVAULT_DATABASE_URL: postgres://xvault:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/xvault?sslmode=disable
+      XVAULT_TRUST_PROXY: "true"
+      XVAULT_SIGNUP_OPEN: ${XVAULT_SIGNUP_OPEN:-false}
+      XVAULT_SETUP_TOKEN: ${XVAULT_SETUP_TOKEN:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    ulimits:
+      core: 0 # never write keys to a core dump
+
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: xvault
+      POSTGRES_DB: xvault
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U xvault -d xvault"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  pgdata:

@@ -1,0 +1,18 @@
+{
+  "name": "xvault",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "packageManager": "pnpm@11.16.0",
+  "scripts": {
+    "build": "turbo run build",
+    "test": "turbo run test",
+    "dev": "turbo run dev",
+    "typecheck": "turbo run typecheck",
+    "vectors": "pnpm --filter @xvault/crypto run vectors",
+    "e2e": "pnpm --filter @xvault/crypto exec tsx ../../scripts/e2e.ts"
+  },
+  "devDependencies": {
+    "turbo": "^2.5.0",
+    "typescript": "^5.9.0"
+  }
+}

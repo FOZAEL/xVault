@@ -1,0 +1,152 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+import { forwardRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
+import { Check, Copy, Eye, EyeOff, Loader2 } from "lucide-react";
+import { copySecret } from "../lib/clipboard";
+
+export function cx(...c: (string | false | null | undefined)[]) {
+  return c.filter(Boolean).join(" ");
+}
+
+type Variant = "primary" | "secondary" | "ghost" | "danger";
+
+export const Button = forwardRef<
+  HTMLButtonElement,
+  ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; loading?: boolean; size?: "sm" | "md" }
+>(function Button({ variant = "primary", loading, size = "md", className, children, disabled, ...rest }, ref) {
+  const styles: Record<Variant, string> = {
+    primary: "bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200",
+    secondary:
+      "border border-zinc-200 bg-white text-zinc-900 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800",
+    ghost: "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100",
+    danger: "bg-red-600 text-white hover:bg-red-500",
+  };
+  return (
+    <button
+      ref={ref}
+      disabled={disabled || loading}
+      className={cx(
+        "inline-flex items-center justify-center gap-2 rounded-lg font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 disabled:cursor-not-allowed disabled:opacity-50",
+        size === "sm" ? "h-8 px-3 text-sm" : "h-10 px-4 text-sm",
+        styles[variant],
+        className,
+      )}
+      {...rest}
+    >
+      {loading && <Loader2 className="size-4 animate-spin" />}
+      {children}
+    </button>
+  );
+});
+
+export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(function Input(
+  { className, ...rest },
+  ref,
+) {
+  return (
+    <input
+      ref={ref}
+      className={cx(
+        "h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm outline-none transition placeholder:text-zinc-400 focus:border-zinc-400 focus:ring-4 focus:ring-zinc-900/5 dark:border-zinc-800 dark:bg-zinc-900 dark:focus:border-zinc-600 dark:focus:ring-white/5",
+        className,
+      )}
+      {...rest}
+    />
+  );
+});
+
+export function PasswordInput(props: InputHTMLAttributes<HTMLInputElement>) {
+  const [show, setShow] = useState(false);
+  return (
+    <div className="relative">
+      <Input {...props} type={show ? "text" : "password"} className={cx("pr-10 font-mono", props.className)} />
+      <button
+        type="button"
+        tabIndex={-1}
+        onClick={() => setShow((s) => !s)}
+        className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
+        aria-label={show ? "Hide" : "Show"}
+      >
+        {show ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+      </button>
+    </div>
+  );
+}
+
+export function Field({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
+  return (
+    <label className="block space-y-1.5">
+      <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{label}</span>
+      {children}
+      {hint && <span className="block text-xs text-zinc-500">{hint}</span>}
+    </label>
+  );
+}
+
+export function ErrorText({ error }: { error?: string | null }) {
+  if (!error) return null;
+  return (
+    <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950/50 dark:text-red-300">
+      {error}
+    </p>
+  );
+}
+
+export function AuthCard({ title, subtitle, children }: { title: string; subtitle?: ReactNode; children: ReactNode }) {
+  return (
+    <div className="flex min-h-full items-center justify-center px-4 py-12">
+      <div className="w-full max-w-md">
+        <Logo className="mb-8 justify-center" />
+        <div className="rounded-2xl border border-zinc-200 bg-white p-8 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+          <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
+          {subtitle && <p className="mt-1.5 text-sm text-zinc-500 dark:text-zinc-400">{subtitle}</p>}
+          <div className="mt-6">{children}</div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function Logo({ className }: { className?: string }) {
+  return (
+    <div className={cx("flex items-center gap-2.5", className)}>
+      <div className="flex size-8 items-center justify-center rounded-lg bg-zinc-900 dark:bg-white">
+        <svg viewBox="0 0 32 32" className="size-5">
+          <path d="M10 9l12 14M22 9L10 23" className="stroke-white dark:stroke-zinc-900" strokeWidth="3" strokeLinecap="round" />
+        </svg>
+      </div>
+      <span className="text-lg font-semibold tracking-tight">xVault</span>
+    </div>
+  );
+}
+
+export function CopyButton({ value, label = "Copy" }: { value: string; label?: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <button
+      type="button"
+      onClick={async () => {
+        await copySecret(value);
+        setDone(true);
+        setTimeout(() => setDone(false), 1500);
+      }}
+      className="inline-flex size-8 items-center justify-center rounded-md text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+      title={label}
+      aria-label={label}
+    >
+      {done ? <Check className="size-4 text-emerald-500" /> : <Copy className="size-4" />}
+    </button>
+  );
+}
+
+export function Spinner({ label }: { label?: string }) {
+  return (
+    <div className="flex min-h-full items-center justify-center gap-3 text-sm text-zinc-500">
+      <Loader2 className="size-5 animate-spin" /> {label}
+    </div>
+  );
+}
+
+export function errMsg(e: unknown): string {
+  if (e instanceof Error) return e.message;
+  return String(e);
+}

@@ -1,0 +1,20 @@
+# Self-hosting without Dokploy/Traefik: Caddy gets a Let's Encrypt
+# certificate for XVAULT_DOMAIN automatically.
+#   docker compose -f docker-compose.yml -f docker-compose.caddy.yml up -d --build
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      XVAULT_DOMAIN: ${XVAULT_DOMAIN:?set XVAULT_DOMAIN}
+    command: caddy reverse-proxy --from ${XVAULT_DOMAIN} --to web:8080
+    volumes:
+      - caddy_data:/data
+    depends_on: [web]
+
+volumes:
+  caddy_data:

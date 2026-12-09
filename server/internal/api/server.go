@@ -1,0 +1,223 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// Package api is the HTTP API. Routes:
+//
+//	/healthz, /sys/*  always available (seal status, init, unseal, seal)
+//	/api/*            503 while sealed
+package api
+
+import (
+	"context"
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/FOZAEL/xVault/server/internal/seal"
+	"github.com/FOZAEL/xVault/server/internal/store"
+)
+
+type Config struct {
+	SignupOpen bool
+	TrustProxy bool
+	SetupToken string
+	Version    string
+}
+
+type Server struct {
+	cfg    Config
+	store  *store.Store
+	seal   *seal.Manager
+	log    *slog.Logger
+	limits *limiter
+	mux    *http.ServeMux
+}
+
+func New(cfg Config, st *store.Store, sm *seal.Manager, log *slog.Logger) *Server {
+	s := &Server{cfg: cfg, store: st, seal: sm, log: log, limits: newLimiter(), mux: http.NewServeMux()}
+	s.routes()
+	return s
+}
+
+func (s *Server) routes() {
+	m := s.mux
+	m.HandleFunc("GET /healthz", s.health)
+	m.HandleFunc("GET /sys/seal-status", s.sealStatus)
+	m.HandleFunc("POST /sys/init", s.limit("init", 10, s.sysInit))
+	m.HandleFunc("POST /sys/unseal", s.limit("unseal", 30, s.sysUnseal))
+	m.HandleFunc("POST /sys/seal", s.unsealed(s.auth(false, s.sysSeal)))
+
+	m.HandleFunc("GET /api/config", s.unsealed(s.config))
+	m.HandleFunc("POST /api/accounts/prelogin", s.unsealed(s.limit("prelogin", 30, s.prelogin)))
+	m.HandleFunc("POST /api/accounts/register", s.unsealed(s.limit("register", 10, s.register)))
+	m.HandleFunc("POST /api/accounts/login", s.unsealed(s.limit("login", 10, s.login)))
+	m.HandleFunc("POST /api/accounts/recover", s.unsealed(s.limit("recover", 5, s.recover)))
+	m.HandleFunc("POST /api/accounts/password", s.unsealed(s.auth(true, s.changePassword)))
+	m.HandleFunc("POST /api/accounts/logout", s.unsealed(s.auth(true, s.logout)))
+	m.HandleFunc("GET /api/accounts/me", s.unsealed(s.auth(false, s.me)))
+
+	m.HandleFunc("GET /api/sync", s.unsealed(s.auth(false, s.sync)))
+	m.HandleFunc("POST /api/items", s.unsealed(s.auth(false, s.createItem)))
+	m.HandleFunc("PUT /api/items/{id}", s.unsealed(s.auth(false, s.updateItem)))
+	m.HandleFunc("DELETE /api/items/{id}", s.unsealed(s.auth(false, s.deleteItem)))
+	m.HandleFunc("POST /api/items/{id}/restore", s.unsealed(s.auth(false, s.restoreItem)))
+}
+
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	h := w.Header()
+	h.Set("Cache-Control", "no-store")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Referrer-Policy", "no-referrer")
+	h.Set("X-Frame-Options", "DENY")
+	h.Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+	r.Body = http.MaxBytesReader(w, r.Body, 4<<20)
+	start := time.Now()
+	rw := &statusWriter{ResponseWriter: w, status: 200}
+	defer func() {
+		if p := recover(); p != nil {
+			s.log.Error("panic", "path", r.URL.Path, "err", p)
+			writeErr(rw, http.StatusInternalServerError, "internal", "internal error")
+		}
+		// Never log bodies, tokens or query strings.
+		s.log.Info("req", "method", r.Method, "path", r.URL.Path, "status", rw.status, "ms", time.Since(start).Milliseconds())
+	}()
+	s.mux.ServeHTTP(rw, r)
+}
+
+type statusWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *statusWriter) WriteHeader(c int) { w.status = c; w.ResponseWriter.WriteHeader(c) }
+
+// --- helpers -----------------------------------------------------------------
+
+type apiError struct {
+	Code    string `json:"code"`
+	Message string `json:"error"`
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(v)
+}
+
+func writeErr(w http.ResponseWriter, status int, code, msg string) {
+	writeJSON(w, status, apiError{Code: code, Message: msg})
+}
+
+func decode(w http.ResponseWriter, r *http.Request, v any) bool {
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		writeErr(w, http.StatusBadRequest, "bad_request", "invalid JSON body")
+		return false
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		writeErr(w, http.StatusBadRequest, "bad_request", "trailing data in body")
+		return false
+	}
+	return true
+}
+
+func (s *Server) internal(w http.ResponseWriter, r *http.Request, err error) {
+	s.log.Error("internal error", "path", r.URL.Path, "err", err)
+	writeErr(w, http.StatusInternalServerError, "internal", "internal error")
+}
+
+func (s *Server) clientIP(r *http.Request) string {
+	if s.cfg.TrustProxy {
+		if ip := strings.TrimSpace(r.Header.Get("X-Real-IP")); ip != "" {
+			return ip
+		}
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+var uuidRE = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+func validUUID(s string) bool { return uuidRE.MatchString(s) }
+
+func constEq(a, b string) bool { return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1 }
+
+// --- middleware ----------------------------------------------------------------
+
+func (s *Server) unsealed(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if s.seal.Sealed() {
+			writeErr(w, http.StatusServiceUnavailable, "sealed", "the server is sealed")
+			return
+		}
+		next(w, r)
+	}
+}
+
+func (s *Server) limit(bucket string, perMinute int, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !s.limits.allow(bucket+"|"+s.clientIP(r), perMinute) {
+			w.Header().Set("Retry-After", "60")
+			writeErr(w, http.StatusTooManyRequests, "rate_limited", "too many attempts, wait a minute")
+			return
+		}
+		next(w, r)
+	}
+}
+
+type ctxKey int
+
+const sessionKey ctxKey = 1
+
+type authSession struct {
+	UserID string
+	Kind   string
+	Hash   []byte
+}
+
+// auth requires a bearer session. Recovery sessions may only reach handlers
+// that pass allowRecovery.
+func (s *Server) auth(allowRecovery bool, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		tok, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if !ok || !strings.HasPrefix(tok, "xvt_") || len(tok) > 100 {
+			writeErr(w, http.StatusUnauthorized, "unauthorized", "sign in required")
+			return
+		}
+		keys, err := s.seal.Keys()
+		if err != nil {
+			writeErr(w, http.StatusServiceUnavailable, "sealed", "the server is sealed")
+			return
+		}
+		h := keys.SessionHash(tok)
+		se, err := s.store.SessionByHash(r.Context(), h)
+		if errors.Is(err, store.ErrNotFound) {
+			writeErr(w, http.StatusUnauthorized, "unauthorized", "session expired")
+			return
+		}
+		if err != nil {
+			s.internal(w, r, err)
+			return
+		}
+		if se.Kind == "recovery" && !allowRecovery {
+			writeErr(w, http.StatusForbidden, "recovery_session", "set a new master password first")
+			return
+		}
+		ctx := context.WithValue(r.Context(), sessionKey, &authSession{UserID: se.UserID, Kind: se.Kind, Hash: h})
+		next(w, r.WithContext(ctx))
+	}
+}
+
+func sessionFrom(r *http.Request) *authSession {
+	return r.Context().Value(sessionKey).(*authSession)
+}
