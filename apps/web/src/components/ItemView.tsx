@@ -133,6 +133,7 @@ export function ItemView({
             {t.label}
             {trashed && <Badge>In trash</Badge>}
             <ExpiryBadge item={p} />
+            {p.vault_only && <Badge>Vault only</Badge>}
           </div>
         </div>
         <div className="flex gap-1">

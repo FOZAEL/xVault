@@ -35,11 +35,14 @@ const login = await call<{ token: string; account: AccountBundle }>("POST", "/ap
 const acct = unlockWithWrapKey(login.account, keys.wrapKey);
 const ws = acct.workspaces.find((w) => w.meta.kind === "personal")!;
 const PAGE_PORT = 5179;
+const createdIds: string[] = [];
 const PAGE = `http://127.0.0.1:${PAGE_PORT}`;
 const itemId = uuidv7();
 const user = `ext-${Date.now()}@example.test`;
 await call("POST", "/api/items", { id: itemId, workspace_id: ws.id, ...encryptItem(ws, itemId, { v: 2, type: "login", name: "Test site", fields: { username: user, password: "old-password-1" }, urls: [PAGE] }) }, login.token);
-step("seeded a login for the test page");
+const hiddenId = uuidv7();
+await call("POST", "/api/items", { id: hiddenId, workspace_id: ws.id, ...encryptItem(ws, hiddenId, { v: 2, type: "login", name: "Hidden site", vault_only: true, fields: { username: "hidden@example.test", password: "hidden-pw" }, urls: [PAGE] }) }, login.token);
+step("seeded a login for the test page (and a vault-only one)");
 
 // --- a login page ------------------------------------------------------------------
 const html = `<!doctype html><title>Login</title><form id=f onsubmit="event.preventDefault();document.title='submitted'">
@@ -113,6 +116,25 @@ try {
   await popup.getByPlaceholder("Search vault").waitFor({ timeout: 60_000 });
   await popup.getByText("Test site").first().waitFor();
   step("unlocked from the popup, items listed");
+  assert((await popup.getByText("Hidden site").count()) === 0, "vault-only item hidden from the extension");
+  step("vault-only items are not shown in the extension");
+
+  // Any item type can be created from the popup.
+  await popup.getByRole("button", { name: "Add item" }).click();
+  await popup.getByRole("button", { name: "API key" }).click();
+  const apiName = `Popup API key ${Date.now()}`;
+  await popup.getByLabel("Name").fill(apiName);
+  await popup.getByLabel("Key ID").fill("AKIA-TEST");
+  await popup.getByLabel("Secret", { exact: true }).fill("s3cr3t-value");
+  await popup.getByRole("button", { name: /^Save to/ }).click();
+  await popup.getByText(apiName).first().waitFor();
+  {
+    const sync = await call<{ items: ItemRecord[] }>("GET", "/api/sync", undefined, login.token);
+    const rec = sync.items.find((r) => { try { return decryptItem(ws, r).name === apiName; } catch { return false; } });
+    assert(rec && decryptItem(ws, rec).fields?.secret === "s3cr3t-value", "API key saved with its secret");
+    createdIds.push(rec.id);
+  }
+  step("popup creates other item types (API key)");
   if (SHOTS) await popup.screenshot({ path: join(SHOTS, "popup.png") });
 
   // Workspace switcher: shown when there is more than one workspace.
@@ -216,7 +238,9 @@ try {
     await page.screenshot({ path: join(SHOTS, "save.png") });
   }
   // The prompt removes its own frame on success, which can leave a normal click waiting on a detached frame.
-  await save.getByRole("button", { name: "Update" }).dispatchEvent("click");
+  await save.getByRole("button", { name: "Update" }).dispatchEvent("click").catch((e: Error) => {
+    if (!/detached/i.test(e.message)) throw e; // the click landed and the prompt closed itself first
+  });
   let updated = "";
   for (let i = 0; i < 50 && updated !== "new-password-2"; i++) {
     await page.waitForTimeout(200);
@@ -258,8 +282,10 @@ try {
   step("menu shows locked state when locked");
   console.log("\nAll extension checks passed.");
 } finally {
-  await call("DELETE", `/api/items/${itemId}`, undefined, login.token).catch(() => {});
-  await call("DELETE", `/api/items/${itemId}/permanent`, undefined, login.token).catch(() => {});
+  for (const id of [itemId, hiddenId, ...createdIds]) {
+    await call("DELETE", `/api/items/${id}`, undefined, login.token).catch(() => {});
+    await call("DELETE", `/api/items/${id}/permanent`, undefined, login.token).catch(() => {});
+  }
   await ctx.close();
   srv.close();
   rmSync(dir, { recursive: true, force: true });

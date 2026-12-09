@@ -55,6 +55,7 @@ export type PageRequest =
   | { type: "closePanel"; never?: boolean }
   | { type: "openUnlock" }
   | { type: "openAndFill"; id: string }
+  | { type: "addItem"; item: import("@xvault/crypto").Item; workspaceId?: string }
   | { type: "scheduleClipboardClear" };
 
 export type ContentRequest =

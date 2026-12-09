@@ -134,6 +134,13 @@ export function ItemEditor({ initial, isNew, onSave, onCancel }: { initial: Item
       <Field label="Notes">
         <Textarea value={d.notes ?? ""} onChange={(e) => setD({ ...d, notes: e.target.value })} rows={d.type === "note" ? 12 : 4} />
       </Field>
+      <label className="flex items-start gap-3 rounded-lg border border-zinc-200 p-3 text-sm dark:border-zinc-800">
+        <input type="checkbox" className="mt-0.5 accent-emerald-600" checked={!!d.vault_only} onChange={(e) => setD({ ...d, vault_only: e.target.checked || undefined })} />
+        <span>
+          <span className="block font-medium">Vault only</span>
+          <span className="block text-zinc-500">Hide this item from the browser extension. It never shows, fills or appears in suggestions there; open it here in the web vault.</span>
+        </span>
+      </label>
       <ErrorText error={error} />
       <div className="flex justify-end gap-2">
         <Button type="button" variant="secondary" onClick={onCancel}>

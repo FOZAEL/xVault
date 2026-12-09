@@ -6,7 +6,7 @@
 // to chrome.storage.local.
 import {
   deriveLogin, unlockWithWrapKey, decryptItem, encryptItem, lockAccount, uuidv7, refreshWorkspaces, totpNow, parseTotp,
-  fromB64url, toB64url, templateFor, wipe,
+  fromB64url, toB64url, templateFor, wipe, TEMPLATE_BY_TYPE,
   type AccountBundle, type Item, type ItemRecord, type KdfParams, type UnlockedAccount,
 } from "@xvault/crypto";
 import { siteOf, urlMatches } from "./shared/match";
@@ -182,7 +182,9 @@ function decrypt(rec: ItemRecord): Item | null {
   const ws = session?.account.workspaces.find((w) => w.id === rec.workspace_id);
   if (!ws) return null;
   try {
-    return decryptItem(ws, rec);
+    const p = decryptItem(ws, rec);
+    // "Vault only" items are never listed, filled, matched or offered by the extension.
+    return p.vault_only ? null : p;
   } catch {
     return null;
   }
@@ -512,12 +514,29 @@ async function handlePage(msg: PageRequest, sender: chrome.runtime.MessageSender
       await sync(true);
       return null;
     }
+    case "addItem":
+      needUnlocked();
+      await addItem(msg.item, msg.workspaceId);
+      await sync(true);
+      return null;
     case "addLogin":
       needUnlocked();
       await addLogin(msg.name, msg.url, msg.username, msg.password, msg.workspaceId);
       await sync(true);
       return null;
   }
+}
+
+/** Create any item type from the popup. */
+async function addItem(item: Item, workspaceId?: string) {
+  if (!TEMPLATE_BY_TYPE[item.type]) throw new Error("Unknown item type.");
+  if (!item.name?.trim()) throw new Error("Give the item a name.");
+  const all = session!.account.workspaces;
+  const ws = (workspaceId ? all.find((w) => w.id === workspaceId) : undefined) ?? all.find((w) => w.meta.kind === "personal") ?? all[0]!;
+  if (ws.role === "viewer") throw new Error(`You can only view "${ws.meta.name}".`);
+  const id = uuidv7();
+  const clean: Item = { v: 2, type: item.type, name: item.name.trim(), fields: item.fields, urls: item.urls?.filter(Boolean), notes: item.notes || undefined, vault_only: item.vault_only || undefined };
+  await api("POST", "/api/items", { id, workspace_id: ws.id, ...encryptItem(ws, id, clean) });
 }
 
 async function addLogin(name: string, url: string, username: string, password: string, workspaceId?: string) {
@@ -588,6 +607,18 @@ async function handleContent(msg: ContentRequest, sender: chrome.runtime.Message
       const site = siteOf(sender.url);
       if (!site || !msg.password) return null;
       await sync().catch(() => {});
+      // A "vault only" login for this site and username: stay quiet rather than offer a second copy.
+      const hidden = items.some((rec) => {
+        const ws = session!.account.workspaces.find((w) => w.id === rec.workspace_id);
+        if (!ws) return false;
+        try {
+          const p = decryptItem(ws, rec);
+          return !!p.vault_only && p.type === "login" && (p.fields?.username ?? "") === msg.username && (p.urls ?? []).some((u) => urlMatches(u, sender.url!));
+        } catch {
+          return false;
+        }
+      });
+      if (hidden) return null;
       const same = matchesFor(sender.url).find((m) => (m.item.fields?.username ?? "") === msg.username);
       if (same && same.item.fields?.password === msg.password) return null;
       pendingSaves.set(tabId, { site, url: sender.url, username: msg.username, password: msg.password, existingId: same?.rec.id, frameId: sender.frameId ?? 0 });

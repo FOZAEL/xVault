@@ -2,7 +2,8 @@
 import { StrictMode, useCallback, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ArrowLeft, Check, ChevronsUpDown, ExternalLink, KeyRound, Layers, Lock, Plus, RefreshCw, Search, Settings, Star, User, Users, Wand2 } from "lucide-react";
-import { generatePassphrase, generatePassword, templateFor, type Item } from "@xvault/crypto";
+import { TEMPLATES, generatePassphrase, generatePassword, templateFor, type Item } from "@xvault/crypto";
+import { iconFor } from "../shared/icons";
 import { send, type ItemSummary, type Status, type WorkspaceSummary } from "../shared/messages";
 import { Button, CopyButton, ErrorText, Favicon, Field, Input, Logo, PasswordInput, copySecret, cx } from "../shared/ui";
 import { usePrivacyScreen } from "../shared/privacy";
@@ -124,7 +125,7 @@ function Vault({ status, onLock }: { status: Status; onLock: () => void }) {
   };
 
   if (view.name === "item") return <ItemDetail id={view.id} canFill={!!data?.suggested.includes(view.id)} onBack={() => setView({ name: "list" })} />;
-  if (view.name === "add") return <AddLogin tab={tab} workspaces={data?.workspaces ?? []} defaultWs={wsFilter} onBack={() => { setView({ name: "list" }); load(tab?.url); }} />;
+  if (view.name === "add") return <AddItem tab={tab} workspaces={data?.workspaces ?? []} defaultWs={wsFilter} onBack={() => { setView({ name: "list" }); load(tab?.url); }} />;
   if (view.name === "generator") return <GeneratorView onBack={() => setView({ name: "list" })} />;
 
   return (
@@ -134,7 +135,7 @@ function Vault({ status, onLock }: { status: Status; onLock: () => void }) {
           <Logo />
           <div className="ml-auto flex items-center">
             <IconBtn title="Generator" onClick={() => setView({ name: "generator" })}><Wand2 className="size-4" /></IconBtn>
-            <IconBtn title="Add login" onClick={() => setView({ name: "add" })}><Plus className="size-4" /></IconBtn>
+            <IconBtn title="Add item" onClick={() => setView({ name: "add" })}><Plus className="size-4" /></IconBtn>
             <IconBtn title="Sync" onClick={async () => { await send({ type: "sync" }).catch(() => {}); load(tab?.url); }}><RefreshCw className="size-4" /></IconBtn>
             <IconBtn title="Open web vault" onClick={() => chrome.tabs.create({ url: status.serverUrl! })}><ExternalLink className="size-4" /></IconBtn>
             <IconBtn title="Lock" onClick={lock}><Lock className="size-4" /></IconBtn>
@@ -414,7 +415,7 @@ function TotpRow({ id, label }: { id: string; label: string }) {
   );
 }
 
-function AddLogin({ tab, workspaces, defaultWs, onBack }: { tab: chrome.tabs.Tab | null; workspaces: WorkspaceSummary[]; defaultWs: string; onBack: () => void }) {
+function AddItem({ tab, workspaces, defaultWs, onBack }: { tab: chrome.tabs.Tab | null; workspaces: WorkspaceSummary[]; defaultWs: string; onBack: () => void }) {
   const writable = workspaces.filter((w) => w.role !== "viewer");
   const [wsId, setWsId] = useState(() => (writable.find((w) => w.id === defaultWs) ?? writable.find((w) => w.kind === "personal") ?? writable[0])?.id ?? "");
   const origin = (() => {
@@ -425,44 +426,110 @@ function AddLogin({ tab, workspaces, defaultWs, onBack }: { tab: chrome.tabs.Tab
       return "";
     }
   })();
-  const [name, setName] = useState(origin ? new URL(origin).hostname.replace(/^www\./, "") : "");
-  const [url, setUrl] = useState(origin);
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState(() => generatePassword(20));
+  const [type, setType] = useState<string | null>(null);
+  const [name, setName] = useState("");
+  const [url, setUrl] = useState("");
+  const [fields, setFields] = useState<Record<string, string>>({});
+  const [notes, setNotes] = useState("");
+  const [vaultOnly, setVaultOnly] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+
+  if (!type) {
+    return (
+      <Shell header={<BackHeader onBack={onBack} title="New item" />}>
+        <div className="grid grid-cols-2 gap-1.5 p-3">
+          {TEMPLATES.map((t) => {
+            const Icon = iconFor(t.type);
+            return (
+              <button key={t.type} type="button"
+                onClick={() => {
+                  setType(t.type);
+                  const init: Record<string, string> = {};
+                  for (const f of t.fields) if (f.generate === "password") init[f.key] = generatePassword(20);
+                  setFields(init);
+                  if (t.urls && origin) {
+                    setUrl(origin);
+                    setName(new URL(origin).hostname.replace(/^www\./, ""));
+                  }
+                }}
+                className="flex items-center gap-2 rounded-lg border border-zinc-200 px-2.5 py-2 text-left text-sm hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-900">
+                <Icon className="size-4 shrink-0 text-zinc-400" />
+                <span className="truncate">{t.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </Shell>
+    );
+  }
+
+  const t = templateFor(type);
+  const setField = (k: string, v: string) => setFields((f) => ({ ...f, [k]: v }));
   return (
-    <Shell header={<BackHeader onBack={onBack} title="New login" />}>
+    <Shell header={<BackHeader onBack={() => setType(null)} title={`New ${t.label.toLowerCase()}`} />}>
       <form className="space-y-3 p-4" onSubmit={async (e) => {
         e.preventDefault();
         setBusy(true);
         try {
-          await send({ type: "addLogin", name: name.trim() || "Login", url: url.trim(), username, password, workspaceId: wsId || undefined });
+          const clean = Object.fromEntries(Object.entries(fields).filter(([, v]) => v.trim() !== ""));
+          await send({ type: "addItem", workspaceId: wsId || undefined, item: { v: 2, type, name: name.trim() || t.label, fields: clean, urls: t.urls && url.trim() ? [url.trim()] : undefined, notes: notes || undefined, vault_only: vaultOnly || undefined } });
           onBack();
         } catch (err) {
           setError(err instanceof Error ? err.message : String(err));
           setBusy(false);
         }
       }}>
-        <Field label="Name"><Input value={name} onChange={(e) => setName(e.target.value)} required /></Field>
-        <Field label="Website"><Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://" /></Field>
-        <Field label="Username"><Input value={username} onChange={(e) => setUsername(e.target.value)} autoFocus /></Field>
-        <Field label="Password">
-          <div className="flex gap-1.5">
-            <div className="flex-1"><PasswordInput value={password} onChange={(e) => setPassword(e.target.value)} /></div>
-            <Button type="button" variant="secondary" title="Generate" onClick={() => setPassword(generatePassword(20))}><Wand2 className="size-4" /></Button>
-          </div>
+        <Field label="Name"><Input value={name} onChange={(e) => setName(e.target.value)} required autoFocus={!name} /></Field>
+        {t.urls && <Field label="Website"><Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://" /></Field>}
+        {t.fields.map((f) => (
+          <Field key={f.key} label={f.label}>
+            <FieldInput kind={f.kind} options={f.options} placeholder={f.placeholder} value={fields[f.key] ?? ""} onChange={(v) => setField(f.key, v)}
+              onGenerate={f.generate ? () => setField(f.key, f.generate === "passphrase" ? generatePassphrase(6) : generatePassword(20)) : undefined} />
+          </Field>
+        ))}
+        <Field label="Notes">
+          <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={type === "note" ? 8 : 3}
+            className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm outline-none focus:border-zinc-400 dark:border-zinc-800 dark:bg-zinc-900" />
         </Field>
         {writable.length > 1 && (
           <Field label="Workspace">
             <WorkspacePicker workspaces={writable} value={wsId} onChange={setWsId} />
           </Field>
         )}
+        <label className="flex items-start gap-2 text-xs text-zinc-500">
+          <input type="checkbox" checked={vaultOnly} onChange={(e) => setVaultOnly(e.target.checked)} className="mt-0.5 accent-emerald-600" />
+          <span><span className="font-medium text-zinc-700 dark:text-zinc-300">Vault only.</span> Hide from this extension after saving; open it in the web vault.</span>
+        </label>
         <ErrorText>{error}</ErrorText>
         <Button type="submit" className="w-full" loading={busy}>Save to {writable.find((w) => w.id === wsId)?.name ?? "vault"}</Button>
       </form>
     </Shell>
   );
+}
+
+function FieldInput({ kind, value, onChange, options, placeholder, onGenerate }: {
+  kind: string; value: string; onChange: (v: string) => void; options?: string[]; placeholder?: string; onGenerate?: () => void;
+}) {
+  const cls = "w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm outline-none focus:border-zinc-400 dark:border-zinc-800 dark:bg-zinc-900";
+  if (kind === "select")
+    return (
+      <select value={value} onChange={(e) => onChange(e.target.value)} className={cx(cls, "h-9 py-0")}>
+        <option value="">Choose…</option>
+        {options?.map((o) => <option key={o} value={o}>{o}</option>)}
+      </select>
+    );
+  if (kind === "multiline" || kind === "multiline-hidden")
+    return <textarea value={value} onChange={(e) => onChange(e.target.value)} rows={4} className={cx(cls, kind === "multiline-hidden" && "font-mono text-xs")} placeholder={placeholder} spellCheck={false} />;
+  if (kind === "hidden")
+    return (
+      <div className="flex gap-1.5">
+        <div className="flex-1"><PasswordInput value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} autoComplete="off" /></div>
+        {onGenerate && <Button type="button" variant="secondary" title="Generate" onClick={onGenerate}><Wand2 className="size-4" /></Button>}
+      </div>
+    );
+  const type = kind === "date" ? "date" : kind === "email" ? "email" : kind === "url" ? "url" : kind === "number" ? "number" : "text";
+  return <Input type={type} value={value} onChange={(e) => onChange(e.target.value)} placeholder={kind === "month" ? "MM/YY" : placeholder} spellCheck={false} />;
 }
 
 function GeneratorView({ onBack }: { onBack: () => void }) {

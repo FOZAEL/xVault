@@ -200,6 +200,8 @@ export interface Item {
   custom?: CustomField[];
   attachments?: AttachmentRef[];
   tags?: string[];
+  /** Only in the web vault: the browser extension never lists, fills or offers it. */
+  vault_only?: boolean;
   /** Previous passwords of a login, newest first. */
   password_history?: { password: string; changed: string }[];
   /** M1 shape, read-only for compatibility. */
