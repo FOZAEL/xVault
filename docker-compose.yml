@@ -2,7 +2,11 @@
 #
 # Dokploy: create a Compose app from this repo, set the variables from
 #   .env.example in the Environment tab, then add the domain in the Domains
-#   tab pointed at service "web", port 8080. Turn on Isolated Deployments.
+#   tab pointed at service "web", port 8080, and redeploy. Dokploy then adds
+#   the Traefik labels and joins "web" to dokploy-network itself, so this file
+#   declares neither. Leave "Detach dokploy-network" off for "web" (Traefik
+#   answers 404 when it cannot reach it); "api" and "postgres" never need it.
+#   Isolated Deployments is optional and recommended.
 # Plain Docker: see docker-compose.local.yml and docker-compose.caddy.yml.
 name: xvault
 
