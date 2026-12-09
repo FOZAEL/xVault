@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import type { AccountBundle, ItemRecord, KdfParams, PreloginResponse, RegisterRequest } from "@xvault/crypto";
+import type {
+  AccountBundle, ItemRecord, KdfParams, MemberInfo, NewWorkspaceRequest, PreloginResponse, PublicKeys, RegisterRequest, Role, RotationRequest,
+} from "@xvault/crypto";
 
 export interface SealStatus {
   initialized: boolean;
@@ -106,5 +108,17 @@ export const api = {
     return new Uint8Array(await res.arrayBuffer());
   },
   deleteAttachment: (id: string) => req<void>("DELETE", `/api/attachments/${id}`),
+
+  moveItem: (id: string, b: { workspace_id: string; revision: number; key_version: number; wrapped_item_key: string; data: string }) =>
+    req<ItemRecord>("POST", `/api/items/${id}/move`, b),
+  createWorkspace: (b: NewWorkspaceRequest) => req<{ id: string }>("POST", "/api/workspaces", b),
+  renameWorkspace: (id: string, encrypted_meta: string) => req<void>("PUT", `/api/workspaces/${id}`, { encrypted_meta }),
+  deleteWorkspace: (id: string) => req<void>("DELETE", `/api/workspaces/${id}`),
+  members: (id: string) => req<{ kind: string; key_version: number; members: MemberInfo[] }>("GET", `/api/workspaces/${id}/members`),
+  lookupUser: (email: string) => req<{ user_id: string; email: string; public_keys: PublicKeys }>("POST", "/api/users/lookup", { email }),
+  addMember: (id: string, b: { user_id: string; role: Role; key_version: number; wrapped_key: string; grant: string; grant_sig: string }) =>
+    req<void>("POST", `/api/workspaces/${id}/members`, b),
+  changeRole: (id: string, uid: string, b: { role: Role; grant: string; grant_sig: string }) => req<void>("PUT", `/api/workspaces/${id}/members/${uid}`, b),
+  rotate: (id: string, b: RotationRequest) => req<void>("POST", `/api/workspaces/${id}/rotate`, b),
   restoreItem: (id: string) => req<ItemRecord>("POST", `/api/items/${id}/restore`),
 };

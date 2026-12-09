@@ -60,9 +60,11 @@ export type GrantStatus = "verified" | "creator" | "unverified";
 
 /**
  * Checks each member's grant: signed by a member who was owner/admin, chained
- * back to the workspace creator (who signs their own grant).
+ * back to the workspace creator (who signs their own grant). The creator is
+ * the one your own grant chains back to, so a server cannot add a second
+ * self-signed "creator".
  */
-export function verifyMembers(workspaceId: string, members: MemberInfo[]): Record<string, GrantStatus> {
+export function verifyMembers(workspaceId: string, members: MemberInfo[], selfId?: string): Record<string, GrantStatus> {
   const byId = new Map(members.map((m) => [m.user_id, m]));
   const out: Record<string, GrantStatus> = {};
   const parse = (m: MemberInfo): Grant | null => {
@@ -91,6 +93,27 @@ export function verifyMembers(workspaceId: string, members: MemberInfo[]): Recor
     return (out[id] = up === "unverified" ? "unverified" : "verified");
   };
   for (const m of members) check(m.user_id, 0);
+  if (selfId && out[selfId] && out[selfId] !== "unverified") {
+    // Find the root of our own chain; any other "creator" is a forgery.
+    let cur = byId.get(selfId)!;
+    for (let i = 0; i <= members.length; i++) {
+      const g = parse(cur)!;
+      if (g.granted_by === cur.user_id) break;
+      cur = byId.get(g.granted_by)!;
+    }
+    const root = cur.user_id;
+    const rootOf = (id: string): string | null => {
+      let c = byId.get(id);
+      for (let i = 0; c && i <= members.length; i++) {
+        const g = parse(c);
+        if (!g) return null;
+        if (g.granted_by === c.user_id) return c.user_id;
+        c = byId.get(g.granted_by);
+      }
+      return null;
+    };
+    for (const m of members) if (out[m.user_id] !== "unverified" && rootOf(m.user_id) !== root) out[m.user_id] = "unverified";
+  }
   return out;
 }
 

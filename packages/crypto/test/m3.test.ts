@@ -29,7 +29,7 @@ describe("workspaces", () => {
     // A malicious server adds Mallory with a self-signed or B-signed admin grant.
     const selfSigned = newGrant(m, ws.id, m.userId, "owner", 1);
     const byEditor = newGrant(b, ws.id, m.userId, "admin", 1);
-    expect(verifyMembers(ws.id, [...members, { user_id: m.userId, email: m.email, role: "owner", key_version: 1, public_keys: m.publicKeys, ...selfSigned }])[m.userId]).toBe("creator");
+    expect(verifyMembers(ws.id, [...members, { user_id: m.userId, email: m.email, role: "owner", key_version: 1, public_keys: m.publicKeys, ...selfSigned }], b.userId)[m.userId]).toBe("unverified");
     expect(verifyMembers(ws.id, [...members, { user_id: m.userId, email: m.email, role: "admin", key_version: 1, public_keys: m.publicKeys, ...byEditor }])[m.userId]).toBe("unverified");
     // The server changes B's role without a new signature.
     expect(verifyMembers(ws.id, [members[0]!, { ...members[1]!, role: "admin" }])[b.userId]).toBe("unverified");

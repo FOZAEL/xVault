@@ -6,7 +6,8 @@ import { execSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import {
   createAccount, deriveLogin, unlockWithWrapKey, wrapUnsealShare, encryptItem, decryptItem, uuidv7,
-  recoveryAuthKey, unlockWithRecovery, rewrapForNewPassword, randomBytes, encryptAttachment, decryptAttachment, type KdfParams,
+  recoveryAuthKey, unlockWithRecovery, rewrapForNewPassword, randomBytes, encryptAttachment, decryptAttachment,
+  createWorkspace, newGrant, wrapWorkspaceKeyFor, refreshWorkspaces, verifyMembers, rotateWorkspace, type KdfParams,
 } from "../packages/crypto/src/index.js";
 
 const BASE = process.env.XVAULT_URL ?? "http://127.0.0.1:8080";
@@ -158,4 +159,82 @@ const a3 = unlockWithWrapKey(l3.account, g2.wrapKey);
 sync = await call("GET", "/api/sync");
 if (decryptItem(a3.workspaces[0]!, sync.items.find((i: any) => i.id === id)).name !== "GitHub (work)") throw new Error("data lost after restart");
 step("M1 gate: restart comes back sealed, unseals with a different pair of shares, data intact");
+// --- M3: workspaces and sharing (needs a second account: recreate the API with sign-up open)
+const compose = (extra: Record<string, string>) =>
+  execSync("docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --wait api", {
+    stdio: "ignore", cwd: fileURLToPath(new URL("..", import.meta.url)), env: { ...process.env, ...extra },
+  });
+compose({ XVAULT_SIGNUP_OPEN: "true" });
+await waitHealthy();
+await unseal([shares[1]!, shares[2]!]);
+const loginAs = async (email: string, pw: string) => {
+  token = null;
+  const p = await call("POST", "/api/accounts/prelogin", { email });
+  const k = await deriveLogin(pw, p.salt, p.kdf);
+  const r = await call("POST", "/api/accounts/login", { email, auth_key: k.authKey });
+  token = r.token;
+  return { token: r.token as string, acct: unlockWithWrapKey(r.account, k.wrapKey) };
+};
+token = null;
+const bob = await createAccount("bob@example.com", "bob has a long password too", KDF);
+const bobReg = await call("POST", "/api/accounts/register", bob.request, 201);
+if (bobReg.account.is_owner) throw new Error("second account must not be owner");
+const owner = await loginAs("owner@example.com", "a brand new master password");
+const { request: wsReq, workspace: fam } = createWorkspace(owner.acct, "Family");
+await call("POST", "/api/workspaces", wsReq, 201);
+const found = await call("POST", "/api/users/lookup", { email: "bob@example.com" });
+const grantB = newGrant(owner.acct, fam.id, found.user_id, "editor", 1);
+const wrapB = wrapWorkspaceKeyFor(found.public_keys, fam.id, found.user_id, 1, fam.key);
+await call("POST", `/api/workspaces/${fam.id}/members`, { user_id: found.user_id, role: "admin", key_version: 1, wrapped_key: wrapB, ...grantB }, 400);
+await call("POST", `/api/workspaces/${fam.id}/members`, { user_id: found.user_id, role: "editor", key_version: 1, wrapped_key: wrapB, ...grantB }, 204);
+const famItem = uuidv7();
+await call("POST", "/api/items", { id: famItem, workspace_id: fam.id, ...encryptItem(fam, famItem, { type: "wifi", name: "Home Wi-Fi", fields: { ssid: "home", password: "pw" } }) }, 201);
+step("M3: owner created a shared workspace and invited Bob with a signed grant (forged role refused)");
+
+const b1 = await loginAs("bob@example.com", "bob has a long password too");
+let bsync = await call("GET", "/api/sync");
+const bWs = b1.acct.workspaces.find((w) => w.id === fam.id)!;
+if (bWs.meta.name !== "Family" || bWs.role !== "editor") throw new Error("bob cannot open Family");
+if (decryptItem(bWs, bsync.items.find((i: any) => i.id === famItem)).fields?.ssid !== "home") throw new Error("bob cannot read shared item");
+const mem = await call("GET", `/api/workspaces/${fam.id}/members`);
+const vs = verifyMembers(fam.id, mem.members, b1.acct.userId);
+if (Object.values(vs).some((x) => x === "unverified")) throw new Error("grant chain did not verify: " + JSON.stringify(vs));
+const bobItem = uuidv7();
+await call("POST", "/api/items", { id: bobItem, workspace_id: fam.id, ...encryptItem(bWs, bobItem, { type: "note", name: "Bob note", notes: "hi" }) }, 201);
+await call("POST", `/api/workspaces/${fam.id}/members`, { user_id: b1.acct.userId, role: "admin", key_version: 1, wrapped_key: wrapB, grant: "{}", grant_sig: "x" }, 403);
+step("M3: Bob opened Family, verified every grant, read and wrote items; editors cannot manage members");
+
+const o2 = await loginAs("owner@example.com", "a brand new master password");
+await call("PUT", `/api/workspaces/${fam.id}/members/${b1.acct.userId}`, { role: "viewer", ...newGrant(o2.acct, fam.id, b1.acct.userId, "viewer", 1) }, 204);
+const pers = o2.acct.workspaces.find((w) => w.meta.kind === "personal")!;
+let osync = await call("GET", "/api/sync");
+const gh = osync.items.find((i: any) => i.id === id);
+const moved = await call("POST", `/api/items/${id}/move`, {
+  workspace_id: fam.id, revision: gh.revision, ...encryptItem(o2.acct.workspaces.find((w) => w.id === fam.id)!, id, decryptItem(pers, gh)),
+});
+if (moved.workspace_id !== fam.id) throw new Error("move failed");
+await loginAs("bob@example.com", "bob has a long password too");
+const vId = uuidv7();
+await call("POST", "/api/items", { id: vId, workspace_id: fam.id, ...encryptItem(bWs, vId, { type: "note", name: "x" }) }, 403);
+step("M3: role changed to viewer (writes refused); item moved from Personal into Family");
+
+const o3 = await loginAs("owner@example.com", "a brand new master password");
+const famNow = o3.acct.workspaces.find((w) => w.id === fam.id)!;
+osync = await call("GET", "/api/sync");
+const famItems = osync.items.filter((i: any) => i.workspace_id === fam.id);
+const famMembers = (await call("GET", `/api/workspaces/${fam.id}/members`)).members;
+const { request: rot } = rotateWorkspace(o3.acct, famNow, famMembers.filter((m: any) => m.user_id !== b1.acct.userId), [b1.acct.userId], famItems);
+await call("POST", `/api/workspaces/${fam.id}/rotate`, { ...rot, items: rot.items.slice(1) }, 409);
+await call("POST", `/api/workspaces/${fam.id}/rotate`, rot, 204);
+osync = await call("GET", "/api/sync");
+const famV2 = refreshWorkspaces(o3.acct, osync.account).find((w) => w.id === fam.id)!;
+if (famV2.keyVersion !== 2) throw new Error("rotation did not bump key version");
+for (const it of osync.items.filter((i: any) => i.workspace_id === fam.id)) decryptItem(famV2, it);
+await loginAs("bob@example.com", "bob has a long password too");
+bsync = await call("GET", "/api/sync");
+if (bsync.account.workspaces.some((w: any) => w.id === fam.id) || bsync.items.some((i: any) => i.workspace_id === fam.id)) throw new Error("removed member still sees Family");
+step("M3: removing Bob rotated the key (partial rotation refused); Bob lost access; owner decrypts every item with key v2");
+
+compose({});
+
 console.log("\nAll end-to-end checks passed.");

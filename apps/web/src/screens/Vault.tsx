@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlarmClock, KeyRound, Layers, Lock, Plus, Search, ShieldOff, Star, Trash2, UserCog } from "lucide-react";
+import { AlarmClock, KeyRound, Layers, Lock, Plus, Search, Settings2, ShieldOff, Star, Trash2, UserCog } from "lucide-react";
 import {
   TEMPLATES, decryptItem, encryptItem, uuidv7, expiryState, searchText, templateFor, randomBytes, toB64url, fromB64url,
-  encryptAttachment, decryptAttachment, MAX_ATTACHMENT, wipe,
+  encryptAttachment, decryptAttachment, MAX_ATTACHMENT, wipe, refreshWorkspaces,
   type Item, type ItemRecord, type UnlockedWorkspace,
 } from "@xvault/crypto";
 import { api } from "../lib/api";
@@ -13,6 +13,7 @@ import { ItemEditor } from "../components/ItemEditor";
 import { ItemIcon, ItemView, ExpiryBadge, type Row } from "../components/ItemView";
 import { HistoryModal, PasswordModal, RepromptModal, SealModal, TypePicker } from "../components/VaultModals";
 import { Button, ErrorText, Input, Logo, Spinner, cx, errMsg } from "../components/ui";
+import { MoveModal, NewWorkspaceModal, WorkspaceSettings } from "../components/Workspaces";
 
 type Filter = { kind: "all" } | { kind: "favorites" } | { kind: "expiring" } | { kind: "trash" } | { kind: "type"; type: string };
 
@@ -20,9 +21,9 @@ const AUTO_LOCK_MS = 15 * 60 * 1000;
 const sameFilter = (a: Filter, b: Filter) => a.kind === b.kind && (a.kind !== "type" || (b as { type: string }).type === a.type);
 
 export function VaultScreen({ session, onLock, onSealed }: { session: Session; onLock: () => void; onSealed: () => void }) {
-  const workspaces = session.account.workspaces;
+  const [workspaces, setWorkspaces] = useState<UnlockedWorkspace[]>(session.account.workspaces);
   const [wsId, setWsId] = useState(workspaces[0]!.id);
-  const ws = workspaces.find((w) => w.id === wsId) as UnlockedWorkspace;
+  const ws = (workspaces.find((w) => w.id === wsId) ?? workspaces[0]) as UnlockedWorkspace;
   const canWrite = ws.role !== "viewer";
   const [rows, setRows] = useState<Row[] | null>(null);
   const [filter, setFilter] = useState<Filter>({ kind: "all" });
@@ -30,7 +31,7 @@ export function VaultScreen({ session, onLock, onSealed }: { session: Session; o
   const [selected, setSelected] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ id: string | null; draft: Item } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [modal, setModal] = useState<"seal" | "password" | "new" | "history" | null>(null);
+  const [modal, setModal] = useState<"seal" | "password" | "new" | "history" | "newws" | "wssettings" | "move" | null>(null);
   const [reprompt, setReprompt] = useState<((ok: boolean) => void) | null>(null);
 
   const decrypt = useCallback(
@@ -51,6 +52,17 @@ export function VaultScreen({ session, onLock, onSealed }: { session: Session; o
       .then((res) => setRows(res.items.map(decrypt)))
       .catch((e) => setError(errMsg(e)));
   }, [decrypt]);
+
+  /** Re-reads memberships and workspace keys (after creating, sharing or rotating). */
+  const refreshAccount = useCallback(async (selectId?: string) => {
+    const res = await api.sync();
+    const next = refreshWorkspaces(session.account, res.account);
+    for (const old of session.account.workspaces) if (!next.some((n) => n.key === old.key)) wipe(old.key);
+    session.account.workspaces = next;
+    setWorkspaces(next);
+    if (selectId) setWsId(selectId);
+    else if (!next.some((w) => w.id === wsId)) setWsId(next[0]!.id);
+  }, [session, wsId]);
 
   useEffect(() => {
     let t = window.setTimeout(onLock, AUTO_LOCK_MS);
@@ -187,25 +199,29 @@ export function VaultScreen({ session, onLock, onSealed }: { session: Session; o
     <div className="flex h-full">
       <aside className="flex w-60 shrink-0 flex-col border-r border-zinc-200 bg-white px-3 py-4 dark:border-zinc-800 dark:bg-zinc-900">
         <Logo className="px-2" />
-        {workspaces.length > 1 ? (
+        <div className="mt-5 flex items-center gap-1">
           <select
             value={wsId}
             onChange={(e) => {
+              if (e.target.value === "__new") return setModal("newws");
               setWsId(e.target.value);
               setSelected(null);
               setEditing(null);
             }}
-            className="mt-5 h-9 rounded-lg border border-zinc-200 bg-transparent px-2 text-sm dark:border-zinc-800"
+            className="h-9 min-w-0 flex-1 rounded-lg border border-zinc-200 bg-transparent px-2 text-sm font-medium dark:border-zinc-800"
+            aria-label="Workspace"
           >
             {workspaces.map((w) => (
               <option key={w.id} value={w.id}>
                 {w.meta.name}
               </option>
             ))}
+            <option value="__new">+ New workspace…</option>
           </select>
-        ) : (
-          <div className="mt-6 px-2 text-xs font-medium uppercase tracking-wider text-zinc-400">{ws.meta.name}</div>
-        )}
+          <Button variant="ghost" size="sm" className="w-9 px-0" onClick={() => setModal("wssettings")} aria-label="Workspace settings" title="Workspace settings">
+            <Settings2 className="size-4" />
+          </Button>
+        </div>
         <nav className="mt-2 space-y-0.5 overflow-y-auto">
           {navBtn({ kind: "all" }, "All items", Layers, counts.all)}
           {navBtn({ kind: "favorites" }, "Favorites", Star, counts.favorites)}
@@ -302,6 +318,7 @@ export function VaultScreen({ session, onLock, onSealed }: { session: Session; o
               if (current.plain) await saveItem(current.rec.id, { ...current.plain, favorite: !current.plain.favorite });
             }}
             onHistory={() => setModal("history")}
+            onMove={workspaces.length > 1 ? () => setModal("move") : undefined}
             onAttach={attach}
             onDownload={download}
             onRemoveAttachment={removeAttachment}
@@ -323,6 +340,36 @@ export function VaultScreen({ session, onLock, onSealed }: { session: Session; o
       )}
       {modal === "history" && current && (
         <HistoryModal ws={ws} rec={current.rec} canWrite={canWrite} onClose={() => setModal(null)} onRestore={(p) => saveItem(current.rec.id, { ...p, attachments: current.plain?.attachments })} />
+      )}
+      {modal === "newws" && <NewWorkspaceModal account={session.account} onClose={() => setModal(null)} onCreated={(id) => refreshAccount(id)} />}
+      {modal === "wssettings" && (
+        <WorkspaceSettings
+          key={ws.id + ws.keyVersion}
+          account={session.account}
+          ws={ws}
+          onClose={() => setModal(null)}
+          onChanged={async () => {
+            await refreshAccount(ws.id);
+            const res = await api.sync();
+            setRows(res.items.map(decrypt));
+          }}
+          onDeleted={async () => {
+            setRows((rs) => (rs ?? []).filter((r) => r.rec.workspace_id !== ws.id));
+            await refreshAccount(session.account.workspaces.find((w) => w.meta.kind === "personal")?.id);
+          }}
+        />
+      )}
+      {modal === "move" && current?.plain && (
+        <MoveModal
+          workspaces={workspaces}
+          current={ws.id}
+          onClose={() => setModal(null)}
+          onMove={async (target) => {
+            const enc = encryptItem(target, current.rec.id, current.plain!);
+            upsert(await api.moveItem(current.rec.id, { workspace_id: target.id, revision: current.rec.revision, ...enc }));
+            setSelected(null);
+          }}
+        />
       )}
       {modal === "seal" && <SealModal session={session} onClose={() => setModal(null)} onSealed={onSealed} />}
       {modal === "password" && <PasswordModal session={session} onClose={() => setModal(null)} />}

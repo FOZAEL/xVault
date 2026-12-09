@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { useRef, useState } from "react";
-import { Download, FileDown, History, Paperclip, Pencil, RotateCcw, Star, Trash2, X } from "lucide-react";
+import { ArrowRightLeft, Download, FileDown, History, Paperclip, Pencil, RotateCcw, Star, Trash2, X } from "lucide-react";
 import {
   expiryState, itemExpiry, templateFor, toDotenv, type FieldDef, type Item, type ItemRecord,
 } from "@xvault/crypto";
@@ -86,8 +86,9 @@ function FieldRow({
 }
 
 export function ItemView({
-  row, canWrite, onEdit, onDelete, onRestore, onPurge, onFavorite, onHistory, onAttach, onDownload, onRemoveAttachment, reprompt,
+  row, canWrite, onEdit, onDelete, onRestore, onPurge, onFavorite, onHistory, onMove, onAttach, onDownload, onRemoveAttachment, reprompt,
 }: {
+  onMove?: () => void;
   row: Row;
   canWrite: boolean;
   onEdit: () => void;
@@ -159,6 +160,11 @@ export function ItemView({
                   <Button variant="secondary" size="sm" onClick={onEdit}>
                     <Pencil className="size-4" /> Edit
                   </Button>
+                  {onMove && (
+                    <Button variant="ghost" size="sm" onClick={onMove} aria-label="Move to workspace" title="Move to workspace">
+                      <ArrowRightLeft className="size-4" />
+                    </Button>
+                  )}
                   <Button variant="ghost" size="sm" onClick={run("del", onDelete)} aria-label="Move to trash" title="Move to trash">
                     <Trash2 className="size-4" />
                   </Button>
