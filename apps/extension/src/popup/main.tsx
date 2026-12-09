@@ -1,0 +1,399 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+import { StrictMode, useCallback, useEffect, useMemo, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { ArrowLeft, ExternalLink, KeyRound, Lock, Plus, RefreshCw, Search, Settings, Star, Wand2 } from "lucide-react";
+import { generatePassphrase, generatePassword, templateFor, type Item } from "@xvault/crypto";
+import { send, type ItemSummary, type Status } from "../shared/messages";
+import { Button, CopyButton, ErrorText, Favicon, Field, Input, Logo, PasswordInput, copySecret, cx } from "../shared/ui";
+import "../shared/styles.css";
+
+type View = { name: "list" } | { name: "item"; id: string } | { name: "add" } | { name: "generator" };
+
+function Popup() {
+  const [status, setStatus] = useState<Status | null>(null);
+  const refresh = useCallback(() => send<Status>({ type: "status" }).then(setStatus), []);
+  useEffect(() => {
+    refresh();
+  }, [refresh]);
+  if (!status) return <div className="h-[480px]" />;
+  if (!status.configured) return <NotConfigured />;
+  if (status.locked) return <Unlock status={status} onDone={refresh} />;
+  return <Vault status={status} onLock={refresh} />;
+}
+
+function Shell({ children, header }: { children: React.ReactNode; header?: React.ReactNode }) {
+  return (
+    <div className="flex h-[520px] w-[360px] flex-col">
+      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-zinc-200 px-3 dark:border-zinc-800">{header ?? <Logo />}</header>
+      <main className="min-h-0 flex-1 overflow-y-auto">{children}</main>
+    </div>
+  );
+}
+
+function NotConfigured() {
+  return (
+    <Shell>
+      <div className="space-y-4 p-5 text-sm">
+        <p className="text-zinc-600 dark:text-zinc-400">Connect the extension to your own xVault server to get started.</p>
+        <Button className="w-full" onClick={() => chrome.runtime.openOptionsPage()}>
+          <Settings className="size-4" /> Set server address
+        </Button>
+      </div>
+    </Shell>
+  );
+}
+
+function Unlock({ status, onDone }: { status: Status; onDone: () => void }) {
+  const [email, setEmail] = useState(status.email ?? "");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  return (
+    <Shell header={<><Logo /><span className="ml-auto truncate text-xs text-zinc-400">{new URL(status.serverUrl!).host}</span></>}>
+      <form
+        className="space-y-3 p-5"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          setBusy(true);
+          setError("");
+          try {
+            await send({ type: "unlock", email: email.trim(), password });
+            setPassword("");
+            onDone();
+          } catch (err) {
+            setError(err instanceof Error ? err.message : String(err));
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <div className="flex flex-col items-center gap-2 pb-2 pt-4 text-center">
+          <span className="grid size-11 place-items-center rounded-full bg-zinc-100 dark:bg-zinc-900"><Lock className="size-5 text-zinc-500" /></span>
+          <h1 className="text-base font-semibold">Your vault is locked</h1>
+        </div>
+        <Field label="Email">
+          <Input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus={!email} />
+        </Field>
+        <Field label="Master password">
+          <PasswordInput autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required autoFocus={!!email} />
+        </Field>
+        <ErrorText>{error}</ErrorText>
+        <Button type="submit" className="w-full" loading={busy}>{busy ? "Unlocking…" : "Unlock"}</Button>
+        <p className="text-center text-[11px] text-zinc-400">Your password never leaves this device. Unlocking takes a few seconds on purpose.</p>
+      </form>
+    </Shell>
+  );
+}
+
+function Vault({ status, onLock }: { status: Status; onLock: () => void }) {
+  const [view, setView] = useState<View>({ name: "list" });
+  const [tab, setTab] = useState<chrome.tabs.Tab | null>(null);
+  const [data, setData] = useState<{ all: ItemSummary[]; suggested: string[]; site: string | null } | null>(null);
+  const [error, setError] = useState("");
+  const load = useCallback(async (pageUrl?: string) => {
+    try {
+      setData(await send({ type: "list", pageUrl }));
+    } catch (e) {
+      if (e instanceof Error && e.message === "locked") onLock();
+      else setError(e instanceof Error ? e.message : String(e));
+    }
+  }, [onLock]);
+  useEffect(() => {
+    chrome.tabs.query({ active: true, currentWindow: true }).then(([t]) => {
+      setTab(t ?? null);
+      load(t?.url);
+    });
+  }, [load]);
+
+  const lock = async () => {
+    await send({ type: "lock" });
+    onLock();
+  };
+
+  if (view.name === "item") return <ItemDetail id={view.id} canFill={!!data?.suggested.includes(view.id)} onBack={() => setView({ name: "list" })} />;
+  if (view.name === "add") return <AddLogin tab={tab} onBack={() => { setView({ name: "list" }); load(tab?.url); }} />;
+  if (view.name === "generator") return <GeneratorView onBack={() => setView({ name: "list" })} />;
+
+  return (
+    <Shell
+      header={
+        <>
+          <Logo />
+          <div className="ml-auto flex items-center">
+            <IconBtn title="Generator" onClick={() => setView({ name: "generator" })}><Wand2 className="size-4" /></IconBtn>
+            <IconBtn title="Add login" onClick={() => setView({ name: "add" })}><Plus className="size-4" /></IconBtn>
+            <IconBtn title="Sync" onClick={async () => { await send({ type: "sync" }).catch(() => {}); load(tab?.url); }}><RefreshCw className="size-4" /></IconBtn>
+            <IconBtn title="Open web vault" onClick={() => chrome.tabs.create({ url: status.serverUrl! })}><ExternalLink className="size-4" /></IconBtn>
+            <IconBtn title="Lock" onClick={lock}><Lock className="size-4" /></IconBtn>
+          </div>
+        </>
+      }
+    >
+      <ErrorText>{error}</ErrorText>
+      {data && <ItemList data={data} open={(id) => setView({ name: "item", id })} />}
+    </Shell>
+  );
+}
+
+function IconBtn({ children, title, onClick }: { children: React.ReactNode; title: string; onClick: () => void }) {
+  return (
+    <button type="button" title={title} aria-label={title} onClick={onClick}
+      className="grid size-8 place-items-center rounded-md text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100">
+      {children}
+    </button>
+  );
+}
+
+function ItemList({ data, open }: { data: { all: ItemSummary[]; suggested: string[]; site: string | null }; open: (id: string) => void }) {
+  const [q, setQ] = useState("");
+  const suggested = useMemo(() => data.all.filter((i) => data.suggested.includes(i.id)), [data]);
+  const results = useMemo(() => {
+    const s = q.trim().toLowerCase();
+    const list = s ? data.all.filter((i) => `${i.name} ${i.subtitle} ${i.urls.join(" ")} ${i.workspace}`.toLowerCase().includes(s)) : data.all;
+    return [...list].sort((a, b) => Number(b.favorite) - Number(a.favorite));
+  }, [q, data]);
+  return (
+    <div>
+      <div className="sticky top-0 z-10 bg-white p-3 pb-2 dark:bg-zinc-950">
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-zinc-400" />
+          <Input autoFocus placeholder="Search vault" value={q} onChange={(e) => setQ(e.target.value)} className="pl-8" />
+        </div>
+      </div>
+      {!q && data.site && (
+        <Section title={`For ${data.site}`}>
+          {suggested.length ? suggested.map((i) => <Row key={i.id} item={i} onClick={() => open(i.id)} fill />) : (
+            <p className="px-4 pb-2 text-xs text-zinc-400">No saved logins for this site.</p>
+          )}
+        </Section>
+      )}
+      <Section title={q ? `${results.length} result${results.length === 1 ? "" : "s"}` : "All items"}>
+        {results.map((i) => <Row key={i.id} item={i} onClick={() => open(i.id)} />)}
+        {!results.length && <p className="px-4 pb-4 text-xs text-zinc-400">Nothing here yet.</p>}
+      </Section>
+    </div>
+  );
+}
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section className="pb-2">
+      <h2 className="px-4 pb-1 pt-2 text-[11px] font-medium uppercase tracking-wide text-zinc-400">{title}</h2>
+      {children}
+    </section>
+  );
+}
+
+function Row({ item, onClick, fill }: { item: ItemSummary; onClick: () => void; fill?: boolean }) {
+  const [err, setErr] = useState("");
+  return (
+    <div className="group flex items-center gap-3 px-3 py-1.5 hover:bg-zinc-50 dark:hover:bg-zinc-900">
+      <button type="button" onClick={onClick} className="flex min-w-0 flex-1 items-center gap-3 text-left">
+        <Favicon name={item.name} />
+        <span className="min-w-0">
+          <span className="flex items-center gap-1 truncate text-sm font-medium">
+            {item.name}
+            {item.favorite && <Star className="size-3 fill-amber-400 text-amber-400" />}
+          </span>
+          <span className="block truncate text-xs text-zinc-500">{err || item.subtitle || templateFor(item.type).label}</span>
+        </span>
+      </button>
+      {fill && item.canFill && (
+        <Button size="sm" variant="secondary" onClick={async () => {
+          try {
+            await send({ type: "fillActiveTab", id: item.id });
+            window.close();
+          } catch (e) {
+            setErr(e instanceof Error ? e.message : String(e));
+          }
+        }}>Fill</Button>
+      )}
+    </div>
+  );
+}
+
+function ItemDetail({ id, canFill, onBack }: { id: string; canFill: boolean; onBack: () => void }) {
+  const [state, setState] = useState<{ item: Item; summary: ItemSummary } | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    send<{ item: Item; summary: ItemSummary }>({ type: "get", id }).then(setState, (e: Error) => setError(e.message));
+  }, [id]);
+  if (!state) return <Shell header={<BackHeader onBack={onBack} title="" />}><ErrorText>{error}</ErrorText></Shell>;
+  const { item, summary } = state;
+  const t = templateFor(item.type);
+  const defs = t.fields.filter((f) => item.fields?.[f.key]);
+  return (
+    <Shell header={<BackHeader onBack={onBack} title={item.name} />}>
+      <div className="space-y-3 p-4">
+        <div className="flex items-center gap-3">
+          <Favicon name={item.name} />
+          <div className="min-w-0">
+            <div className="truncate font-semibold">{item.name}</div>
+            <div className="text-xs text-zinc-500">{t.label} · {summary.workspace}</div>
+          </div>
+        </div>
+        <div className="divide-y divide-zinc-100 rounded-xl border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
+          {defs.map((f) => f.kind === "totp" ? (
+            <TotpRow key={f.key} id={id} label={f.label} />
+          ) : (
+            <ValueRow key={f.key} label={f.label} value={item.fields![f.key]!} secret={f.kind === "hidden" || f.kind === "multiline-hidden"} />
+          ))}
+          {(item.urls ?? []).map((u, i) => <ValueRow key={`u${i}`} label={i ? "" : "Website"} value={u} />)}
+          {(item.custom ?? []).filter((c) => c.value).map((c, i) => <ValueRow key={`c${i}`} label={c.name} value={c.value} secret={c.kind === "hidden"} />)}
+        </div>
+        {item.notes && <p className="whitespace-pre-wrap rounded-xl bg-zinc-50 p-3 text-xs text-zinc-600 dark:bg-zinc-900 dark:text-zinc-300">{item.notes}</p>}
+        <ErrorText>{error}</ErrorText>
+        {canFill && summary.canFill && (
+          <Button className="w-full" onClick={async () => {
+            try {
+              await send({ type: "fillActiveTab", id });
+              window.close();
+            } catch (e) {
+              setError(e instanceof Error ? e.message : String(e));
+            }
+          }}><KeyRound className="size-4" /> Fill on this page</Button>
+        )}
+      </div>
+    </Shell>
+  );
+}
+
+function BackHeader({ onBack, title }: { onBack: () => void; title: string }) {
+  return (
+    <>
+      <button type="button" onClick={onBack} aria-label="Back" className="grid size-8 place-items-center rounded-md text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800">
+        <ArrowLeft className="size-4" />
+      </button>
+      <span className="truncate text-sm font-medium">{title}</span>
+    </>
+  );
+}
+
+function ValueRow({ label, value, secret }: { label: string; value: string; secret?: boolean }) {
+  const [show, setShow] = useState(false);
+  const multiline = value.includes("\n");
+  return (
+    <div className="flex items-start gap-2 px-3 py-2">
+      <div className="min-w-0 flex-1">
+        {label && <div className="text-[11px] text-zinc-400">{label}</div>}
+        <button type="button" onClick={() => secret && setShow((s) => !s)}
+          className={cx("block w-full truncate text-left text-sm", secret && "font-mono", multiline && show && "whitespace-pre-wrap break-all")}>
+          {secret && !show ? "••••••••••••" : multiline && !show ? value.split("\n")[0] : value}
+        </button>
+      </div>
+      <CopyButton value={value} />
+    </div>
+  );
+}
+
+function TotpRow({ id, label }: { id: string; label: string }) {
+  const [code, setCode] = useState<{ code: string; remaining: number } | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const tick = () => send<{ code: string; remaining: number }>({ type: "totp", id }).then((c) => alive && setCode(c), () => {});
+    tick();
+    const t = setInterval(tick, 1000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, [id]);
+  return (
+    <div className="flex items-center gap-2 px-3 py-2">
+      <div className="min-w-0 flex-1">
+        <div className="text-[11px] text-zinc-400">{label}</div>
+        <div className="font-mono text-base tracking-widest">{code ? `${code.code.slice(0, 3)} ${code.code.slice(3)}` : "··· ···"}</div>
+      </div>
+      {code && <span className="text-xs tabular-nums text-zinc-400">{code.remaining}s</span>}
+      {code && <CopyButton value={code.code} />}
+    </div>
+  );
+}
+
+function AddLogin({ tab, onBack }: { tab: chrome.tabs.Tab | null; onBack: () => void }) {
+  const origin = (() => {
+    try {
+      const u = new URL(tab?.url ?? "");
+      return u.protocol.startsWith("http") ? u.origin : "";
+    } catch {
+      return "";
+    }
+  })();
+  const [name, setName] = useState(origin ? new URL(origin).hostname.replace(/^www\./, "") : "");
+  const [url, setUrl] = useState(origin);
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState(() => generatePassword(20));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  return (
+    <Shell header={<BackHeader onBack={onBack} title="New login" />}>
+      <form className="space-y-3 p-4" onSubmit={async (e) => {
+        e.preventDefault();
+        setBusy(true);
+        try {
+          await send({ type: "addLogin", name: name.trim() || "Login", url: url.trim(), username, password });
+          onBack();
+        } catch (err) {
+          setError(err instanceof Error ? err.message : String(err));
+          setBusy(false);
+        }
+      }}>
+        <Field label="Name"><Input value={name} onChange={(e) => setName(e.target.value)} required /></Field>
+        <Field label="Website"><Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://" /></Field>
+        <Field label="Username"><Input value={username} onChange={(e) => setUsername(e.target.value)} autoFocus /></Field>
+        <Field label="Password">
+          <div className="flex gap-1.5">
+            <div className="flex-1"><PasswordInput value={password} onChange={(e) => setPassword(e.target.value)} /></div>
+            <Button type="button" variant="secondary" title="Generate" onClick={() => setPassword(generatePassword(20))}><Wand2 className="size-4" /></Button>
+          </div>
+        </Field>
+        <ErrorText>{error}</ErrorText>
+        <Button type="submit" className="w-full" loading={busy}>Save to personal vault</Button>
+      </form>
+    </Shell>
+  );
+}
+
+function GeneratorView({ onBack }: { onBack: () => void }) {
+  const [mode, setMode] = useState<"password" | "passphrase">("password");
+  const [length, setLength] = useState(20);
+  const [words, setWords] = useState(6);
+  const [symbols, setSymbols] = useState(true);
+  const [n, setN] = useState(0);
+  const value = useMemo(
+    () => (mode === "password" ? generatePassword(length, { symbols }) : generatePassphrase(words)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [mode, length, words, symbols, n],
+  );
+  return (
+    <Shell header={<BackHeader onBack={onBack} title="Generator" />}>
+      <div className="space-y-4 p-4">
+        <div className="break-all rounded-xl border border-zinc-200 bg-zinc-50 p-3 font-mono text-sm dark:border-zinc-800 dark:bg-zinc-900">{value}</div>
+        <div className="grid grid-cols-2 gap-1 rounded-lg bg-zinc-100 p-1 text-sm dark:bg-zinc-900">
+          {(["password", "passphrase"] as const).map((m) => (
+            <button key={m} type="button" onClick={() => setMode(m)}
+              className={cx("rounded-md py-1.5 capitalize", mode === m ? "bg-white shadow-sm dark:bg-zinc-800" : "text-zinc-500")}>{m}</button>
+          ))}
+        </div>
+        {mode === "password" ? (
+          <>
+            <label className="block space-y-1 text-xs text-zinc-500">Length: {length}
+              <input type="range" min={8} max={64} value={length} onChange={(e) => setLength(+e.target.value)} className="w-full accent-emerald-600" />
+            </label>
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={symbols} onChange={(e) => setSymbols(e.target.checked)} className="accent-emerald-600" /> Symbols</label>
+          </>
+        ) : (
+          <label className="block space-y-1 text-xs text-zinc-500">Words: {words}
+            <input type="range" min={4} max={12} value={words} onChange={(e) => setWords(+e.target.value)} className="w-full accent-emerald-600" />
+          </label>
+        )}
+        <div className="flex gap-2">
+          <Button variant="secondary" className="flex-1" onClick={() => setN((x) => x + 1)}><RefreshCw className="size-4" /> New</Button>
+          <Button className="flex-1" onClick={() => copySecret(value)}>Copy</Button>
+        </div>
+      </div>
+    </Shell>
+  );
+}
+
+createRoot(document.getElementById("root")!).render(<StrictMode><Popup /></StrictMode>);

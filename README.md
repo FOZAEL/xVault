@@ -20,8 +20,9 @@ encryption and a Key Vault-style sealed server.
 
 | Path | What |
 |------|------|
-| `packages/crypto` | Shared TypeScript crypto (web vault now, Chrome extension later) |
+| `packages/crypto` | Shared TypeScript crypto (web vault and Chrome extension) |
 | `apps/web` | React + Vite + Tailwind web vault, served by nginx |
+| `apps/extension` | Chrome extension (Manifest V3): unlock, search, copy, TOTP, in-page fill, save prompts |
 | `server` | Go API: seal/unseal, accounts, items; PostgreSQL |
 | `testvectors/v1.json` | Cross-language vectors both sides test against |
 | `docs/FORMAT.md` | Envelope and key hierarchy specification |
@@ -61,6 +62,22 @@ After any restart the server is sealed again; unseal in the browser or with
 XVAULT_DOMAIN=vault.example.com docker compose -f docker-compose.yml -f docker-compose.caddy.yml up -d --build
 ```
 
+## Chrome extension
+
+```sh
+pnpm --filter @xvault/extension build
+```
+
+Open `chrome://extensions`, turn on Developer mode, choose **Load unpacked** and pick `apps/extension/dist`.
+In the extension's options, enter your server address (for example `https://xvault.example.com`) and allow
+access when Chrome asks. The extension only talks to that one server.
+
+- Unlock with your master password. Keys stay in memory and `chrome.storage.session` (never on disk)
+  and are wiped on lock, after the auto-lock timeout (15 minutes by default), when the computer locks or the browser closes.
+- Click the xVault button in a login field, or press Ctrl+Shift+L, to fill. xVault fills only logins saved for the
+  page's site (registrable domain) and refuses frames from another site.
+- After you sign in with a new or changed password, xVault offers to save or update it.
+
 ## Develop
 
 ```sh
@@ -69,6 +86,7 @@ pnpm --filter @xvault/crypto test     # TypeScript crypto + vectors
 cd server && go test ./...            # Go (1.27+)
 pnpm --filter @xvault/web dev         # web vault on :5173, proxies to the API on :8080
 pnpm e2e                              # full flow against a fresh local stack
+XV_PASSWORD=... pnpm --filter @xvault/extension test:e2e   # extension in Chromium against the local stack
 ```
 
 ## License

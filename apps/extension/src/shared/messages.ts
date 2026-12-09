@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Messages between extension pages (popup, options, in-page frames), the
+// background service worker and content scripts.
+
+export interface ItemSummary {
+  id: string;
+  workspace: string;
+  type: string;
+  name: string;
+  subtitle: string;
+  urls: string[];
+  favorite: boolean;
+  hasTotp: boolean;
+  canFill: boolean;
+}
+
+export interface Status {
+  configured: boolean;
+  serverUrl: string | null;
+  locked: boolean;
+  email: string | null;
+  lockAfterMinutes: number;
+}
+
+export type PageRequest =
+  | { type: "status" }
+  | { type: "setServer"; url: string }
+  | { type: "setLockAfter"; minutes: number }
+  | { type: "unlock"; email: string; password: string }
+  | { type: "lock" }
+  | { type: "list"; pageUrl?: string }
+  | { type: "get"; id: string }
+  | { type: "totp"; id: string }
+  | { type: "fillActiveTab"; id: string }
+  | { type: "menuItems" }
+  | { type: "fillFromMenu"; id: string }
+  | { type: "closeMenu" }
+  | { type: "pendingSave" }
+  | { type: "confirmSave" }
+  | { type: "dismissSave" }
+  | { type: "addLogin"; name: string; url: string; username: string; password: string }
+  | { type: "sync" };
+
+export type ContentRequest =
+  | { type: "forms"; count: number }
+  | { type: "openMenu" }
+  | { type: "submitted"; username: string; password: string };
+
+/** Background -> content script. */
+export type ContentCommand =
+  | { type: "fill"; username?: string; password?: string; totp?: string }
+  | { type: "showMenu" }
+  | { type: "hideMenu" }
+  | { type: "showSave" }
+  | { type: "hideSave" }
+  | { type: "ping" };
+
+export type Reply<T = unknown> = { ok: true; data: T } | { ok: false; error: string };
+
+export async function send<T>(msg: PageRequest): Promise<T> {
+  const r = (await chrome.runtime.sendMessage(msg)) as Reply<T> | undefined;
+  if (!r) throw new Error("xVault background is not responding");
+  if (!r.ok) throw new Error(r.error);
+  return r.data;
+}
