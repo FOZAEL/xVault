@@ -46,7 +46,20 @@ const html = `<!doctype html><title>Login</title><form id=f onsubmit="event.prev
 <input id=u name=username autocomplete=username style="width:260px;height:30px"><br><br>
 <input id=p name=password type=password autocomplete=current-password style="width:260px;height:30px"><br><br>
 <button id=go>Sign in</button></form>`;
-const srv = createServer((_, res) => res.writeHead(200, { "Content-Type": "text/html" }).end(html)).listen(PAGE_PORT);
+// Like x.com: a username-first step in a modal dialog over a page that has its own (covered) login form.
+const modalHtml = `<!doctype html><title>Modal login</title><style>#ov{position:fixed;inset:0;background:rgba(0,0,0,.5);display:grid;place-items:center}#dlg{background:#fff;padding:24px;width:320px}</style>
+<form id=bg><input id=bgu name=username autocomplete=username style="width:260px;height:30px"><input id=bgp type=password style="width:260px;height:30px"></form>
+<div id=ov><div id=dlg role=dialog aria-modal=true><div id=step><input id=mu name=text autocomplete=username style="width:260px;height:30px"><button id=next type=button>Next</button></div></div></div>
+<script>document.getElementById("next").onclick=()=>{document.getElementById("step").innerHTML='<input id=mp type=password name=password autocomplete=current-password style="width:260px;height:30px">';};</script>`;
+const srv = createServer((req, res) => res.writeHead(200, { "Content-Type": "text/html" }).end(req.url?.startsWith("/modal") ? modalHtml : html)).listen(PAGE_PORT);
+async function frameOf(p: import("playwright").Page, hash: string) {
+  for (let i = 0; i < 60; i++) {
+    const f = p.frames().find((x) => x.url().includes("frame.html" + hash));
+    if (f) return f;
+    await p.waitForTimeout(100);
+  }
+  return undefined;
+}
 
 // --- load the extension (test copy grants the local server origin up front) ---------
 const dir = mkdtempSync(join(tmpdir(), "xv-ext-"));
@@ -122,6 +135,37 @@ try {
   assert(!JSON.stringify(stored).includes("old-password-1") && !("xv.session" in stored), "nothing decrypted in storage.local");
   step("no secrets in chrome.storage.local");
 
+  // Login-page panel: appears on its own when the site has a saved login, and fills.
+  {
+    const p2 = await ctx.newPage();
+    await p2.goto(PAGE);
+    const panel = await frameOf(p2, "#panel");
+    assert(panel, "panel shown on a login page with a saved login");
+    if (SHOTS) {
+      await panel.getByText("Test site").waitFor();
+      await p2.screenshot({ path: join(SHOTS, "panel.png"), clip: { x: 860, y: 0, width: 420, height: 180 } });
+    }
+    await panel.getByRole("button", { name: "Fill" }).dispatchEvent("click");
+    await p2.waitForFunction(() => (document.querySelector("#p") as HTMLInputElement).value !== "");
+    assert((await p2.inputValue("#u")) === user, "panel filled the username");
+    step("login panel appears and fills");
+
+    // Modal, username-first flow: fill the dialog, never the covered form behind it; password follows on step 2.
+    await p2.goto(PAGE + "/modal");
+    const mpanel = await frameOf(p2, "#panel");
+    assert(mpanel, "panel shown on the username step");
+    await mpanel.getByRole("button", { name: "Fill" }).dispatchEvent("click");
+    await p2.waitForFunction(() => (document.querySelector("#mu") as HTMLInputElement)?.value !== "");
+    assert((await p2.inputValue("#mu")) === user, "dialog username filled");
+    assert((await p2.inputValue("#bgu")) === "" && (await p2.inputValue("#bgp")) === "", "covered form left alone");
+    await p2.click("#next");
+    await p2.waitForFunction(() => (document.querySelector("#mp") as HTMLInputElement)?.value !== "", undefined, { timeout: 5000 });
+    assert((await p2.inputValue("#mp")) === "old-password-1", "password filled on the next step");
+    assert((await p2.inputValue("#bgp")) === "", "covered password left alone");
+    step("modal username-first login: fills the dialog, then the password step");
+    await p2.close();
+  }
+
   // In-page menu fill.
   const page = await ctx.newPage();
   await page.goto(PAGE);
@@ -130,7 +174,7 @@ try {
   await page.mouse.click(box.x + box.width - 14, box.y + box.height / 2); // the xVault button
   let menu: Frame | undefined;
   for (let i = 0; i < 50 && !menu; i++) {
-    menu = page.frames().find((f) => f.url().includes("frame.html"));
+    menu = page.frames().find((f) => f.url().includes("frame.html#menu"));
     if (!menu) await page.waitForTimeout(100);
   }
   assert(menu, "menu iframe opened");
@@ -176,8 +220,19 @@ try {
   const after = await send({ type: "status" });
   assert(after.data.locked, "locked");
   const sess = await sw.evaluate(() => chrome.storage.session.get(null));
-  assert(Object.keys(sess).length === 0, "session storage cleared");
+  assert(Object.keys(sess).every((k) => k === "xv.sites"), "keys wiped from session storage (only site hashes kept for the locked panel)");
   step("lock clears the session");
+
+  // Locked: the panel still appears on a site with a saved login and offers Unlock.
+  {
+    const p3 = await ctx.newPage();
+    await p3.goto(PAGE);
+    const lp = await frameOf(p3, "#panel");
+    assert(lp && (await lp.getByText("Log in with xVault").count()) === 1, "locked panel offers unlock");
+    if (SHOTS) await p3.screenshot({ path: join(SHOTS, "panel-locked.png"), clip: { x: 860, y: 0, width: 420, height: 180 } });
+    await p3.close();
+    step("locked panel offers Unlock");
+  }
 
   // A locked menu shows no items.
   await page.reload();

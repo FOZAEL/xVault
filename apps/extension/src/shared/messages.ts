@@ -28,6 +28,7 @@ export interface Status {
   locked: boolean;
   email: string | null;
   lockAfterMinutes: number;
+  panelEnabled: boolean;
 }
 
 export type PageRequest =
@@ -47,12 +48,18 @@ export type PageRequest =
   | { type: "confirmSave" }
   | { type: "dismissSave" }
   | { type: "addLogin"; name: string; url: string; username: string; password: string; workspaceId?: string }
-  | { type: "sync" };
+  | { type: "sync" }
+  | { type: "setPanelEnabled"; enabled: boolean }
+  | { type: "panelState" }
+  | { type: "fillFromPanel"; id: string }
+  | { type: "closePanel"; never?: boolean }
+  | { type: "openUnlock" };
 
 export type ContentRequest =
-  | { type: "forms"; count: number }
+  | { type: "forms"; count: number; page: string }
   | { type: "openMenu" }
-  | { type: "submitted"; username: string; password: string };
+  | { type: "submitted"; username: string; password: string }
+  | { type: "passwordStep" };
 
 /** Background -> content script. */
 export type ContentCommand =
@@ -60,6 +67,8 @@ export type ContentCommand =
   | { type: "showMenu" }
   | { type: "hideMenu" }
   | { type: "showSave" }
+  | { type: "showPanel"; height: number }
+  | { type: "hidePanel" }
   | { type: "hideSave" }
   | { type: "ping" };
 

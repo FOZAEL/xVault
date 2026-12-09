@@ -34,6 +34,13 @@ let session: { token: string; email: string; account: UnlockedAccount } | null =
 let items: ItemRecord[] = [];
 let lastSync = 0;
 const menuFrames = new Map<number, { frameId: number; frameUrl: string }>();
+// Login-page panel state, per tab.
+const panelTabs = new Map<number, { frameId: number; frameUrl: string; site: string; topUrl: string; page?: string }>();
+const panelClosed = new Map<number, string>(); // tab -> site the user closed the panel on
+// After a fill on a username-only step, the password is offered on the next step for 2 minutes.
+const lastFill = new Map<number, { itemId: string; site: string; until: number }>();
+const SITES_KEY = "xv.sites"; // hashes of saved sites, memory-only (storage.session); kept across lock so a locked panel knows when to appear
+
 const pendingSaves = new Map<number, { site: string; url: string; username: string; password: string; existingId?: string; frameId: number }>();
 
 // --- persistence -------------------------------------------------------------
@@ -74,9 +81,64 @@ async function persist() {
   await chrome.storage.session.set({ [SESSION_KEY]: { token: session.token, email: session.email, account: serialize(session.account) } satisfies Persisted });
 }
 
-async function settings(): Promise<{ serverUrl: string | null; lockAfterMinutes: number }> {
-  const r = await chrome.storage.local.get(["serverUrl", "lockAfterMinutes"]);
-  return { serverUrl: (r.serverUrl as string) ?? null, lockAfterMinutes: (r.lockAfterMinutes as number) ?? DEFAULT_LOCK_MIN };
+async function settings(): Promise<{ serverUrl: string | null; lockAfterMinutes: number; panelEnabled: boolean; panelNever: string[] }> {
+  const r = await chrome.storage.local.get(["serverUrl", "lockAfterMinutes", "panelEnabled", "panelNever"]);
+  return {
+    serverUrl: (r.serverUrl as string) ?? null,
+    lockAfterMinutes: (r.lockAfterMinutes as number) ?? DEFAULT_LOCK_MIN,
+    panelEnabled: (r.panelEnabled as boolean) ?? true,
+    panelNever: (r.panelNever as string[]) ?? [],
+  };
+}
+
+async function siteHash(site: string): Promise<string> {
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("xvault/site|" + site));
+  return toB64url(new Uint8Array(d)).slice(0, 22);
+}
+
+/** Remember which sites have saved logins (as hashes), so the panel can offer Unlock while locked. */
+async function rememberSites() {
+  const sites = new Set<string>();
+  for (const rec of items) {
+    const p = decrypt(rec);
+    if (p?.type === "login") for (const u of p.urls ?? []) {
+      const s = siteOf(/^[a-z]+:\/\//i.test(u) ? u : `https://${u}`);
+      if (s) sites.add(await siteHash(s));
+    }
+  }
+  await chrome.storage.session.set({ [SITES_KEY]: [...sites] });
+}
+
+async function knownSite(site: string): Promise<boolean | null> {
+  const r = await chrome.storage.session.get(SITES_KEY);
+  const list = r[SITES_KEY] as string[] | undefined;
+  if (!list) return null; // not unlocked since the browser started: unknown
+  return list.includes(await siteHash(site));
+}
+
+/** The panel's login frame; the top frame if the service worker restarted since (it keeps no state while asleep). */
+function panelFor(tab: chrome.tabs.Tab | undefined) {
+  if (tab?.id === undefined || !tab.url) return undefined;
+  const site = siteOf(tab.url);
+  if (!site) return undefined;
+  return panelTabs.get(tab.id) ?? { frameId: 0, frameUrl: tab.url, site, topUrl: tab.url };
+}
+
+async function maybeShowPanel(tabId: number) {
+  const pt = panelTabs.get(tabId);
+  if (!pt || panelClosed.get(tabId) === pt.site) return;
+  const s = await settings();
+  if (!s.panelEnabled || s.panelNever.includes(await siteHash(pt.site))) return;
+  // No "tabs" permission: the page URL comes from the content script's message, not chrome.tabs.get.
+  const tab = { url: pt.topUrl };
+  let rows = 0;
+  if (session) {
+    await sync().catch(() => {});
+    rows = matchesFor(tab.url).length;
+    if (!rows) return;
+  } else if ((await knownSite(pt.site)) === false) return;
+  const height = session ? 58 + Math.min(rows, 4) * 52 + 12 : 150;
+  await chrome.tabs.sendMessage(tabId, { type: "showPanel", height } satisfies ContentCommand, { frameId: 0 }).catch(() => {});
 }
 
 // --- API -----------------------------------------------------------------------
@@ -110,6 +172,7 @@ async function sync(force = false) {
   items = res.items.filter((i) => !i.deleted_at);
   lastSync = Date.now();
   await persist();
+  await rememberSites();
 }
 
 function decrypt(rec: ItemRecord): Item | null {
@@ -161,6 +224,7 @@ async function lock() {
   items = [];
   lastSync = 0;
   pendingSaves.clear();
+  lastFill.clear();
   await chrome.storage.session.remove(SESSION_KEY);
   await chrome.alarms.clear("autolock");
   chrome.action.setBadgeText({ text: "" });
@@ -194,6 +258,7 @@ async function unlock(email: string, password: string) {
   await persist();
   await sync(true);
   await touch();
+  for (const tabId of panelTabs.keys()) maybeShowPanel(tabId);
 }
 
 // --- filling -------------------------------------------------------------------
@@ -214,6 +279,7 @@ async function fillTab(tabId: number, frameId: number, frameUrl: string, topUrl:
   }
   const cmd: ContentCommand = { type: "fill", username: p.fields?.username, password: p.fields?.password, totp };
   await chrome.tabs.sendMessage(tabId, cmd, { frameId });
+  lastFill.set(tabId, { itemId: rec.id, site: siteOf(topUrl)!, until: Date.now() + 120_000 });
 }
 
 async function activeTab() {
@@ -244,7 +310,7 @@ async function handlePage(msg: PageRequest, sender: chrome.runtime.MessageSender
   switch (msg.type) {
     case "status": {
       const s = await settings();
-      return { configured: !!s.serverUrl, serverUrl: s.serverUrl, locked: !session, email: session?.email ?? ((await chrome.storage.local.get("lastEmail")).lastEmail as string) ?? null, lockAfterMinutes: s.lockAfterMinutes } satisfies Status;
+      return { configured: !!s.serverUrl, serverUrl: s.serverUrl, locked: !session, email: session?.email ?? ((await chrome.storage.local.get("lastEmail")).lastEmail as string) ?? null, lockAfterMinutes: s.lockAfterMinutes, panelEnabled: s.panelEnabled } satisfies Status;
     }
     case "setServer": {
       const u = new URL(msg.url.trim());
@@ -337,6 +403,50 @@ async function handlePage(msg: PageRequest, sender: chrome.runtime.MessageSender
       if (tab?.id && mf) chrome.tabs.sendMessage(tab.id, { type: "hideMenu" } satisfies ContentCommand, { frameId: mf.frameId });
       return null;
     }
+    case "setPanelEnabled":
+      await chrome.storage.local.set({ panelEnabled: msg.enabled });
+      return null;
+    case "panelState": {
+      const tab = sender.tab;
+      const pt = panelFor(tab);
+      if (!tab?.url || !pt) throw new Error("This panel has expired.");
+      if (!session) return { locked: true, site: pt.site, items: [] };
+      await sync().catch(() => {});
+      return { locked: false, site: pt.site, items: matchesFor(tab.url).map((x) => summarize(x.rec, x.item)) };
+    }
+    case "fillFromPanel": {
+      needUnlocked();
+      const tab = sender.tab;
+      const pt = panelFor(tab);
+      if (!tab?.id || !tab.url || !pt) throw new Error("This panel has expired.");
+      const rec = items.find((i) => i.id === msg.id);
+      if (!rec) throw new Error("Item not found");
+      await fillTab(tab.id, pt.frameId, pt.frameUrl, tab.url, rec);
+      panelClosed.set(tab.id, pt.site);
+      chrome.tabs.sendMessage(tab.id, { type: "hidePanel" } satisfies ContentCommand, { frameId: 0 });
+      await touch();
+      return null;
+    }
+    case "closePanel": {
+      const tabId = sender.tab?.id;
+      const pt = panelFor(sender.tab);
+      if (tabId === undefined || !pt) return null;
+      panelClosed.set(tabId, pt.site);
+      if (msg.never) {
+        const s = await settings();
+        await chrome.storage.local.set({ panelNever: [...new Set([...s.panelNever, await siteHash(pt.site)])] });
+      }
+      chrome.tabs.sendMessage(tabId, { type: "hidePanel" } satisfies ContentCommand, { frameId: 0 });
+      return null;
+    }
+    case "openUnlock": {
+      try {
+        await chrome.action.openPopup();
+      } catch {
+        await chrome.windows.create({ url: chrome.runtime.getURL("popup.html"), type: "popup", width: 380, height: 580 });
+      }
+      return null;
+    }
     case "pendingSave": {
       const p = sender.tab?.id !== undefined ? pendingSaves.get(sender.tab.id) : undefined;
       if (!p) return null;
@@ -389,14 +499,38 @@ async function handleContent(msg: ContentRequest, sender: chrome.runtime.Message
   const tabId = sender.tab?.id;
   if (tabId === undefined) return null;
   switch (msg.type) {
-    case "forms":
+    case "forms": {
       if (session && sender.frameId === 0) {
         await sync().catch(() => {});
         const n = matchesFor(sender.tab?.url).length;
         chrome.action.setBadgeText({ tabId, text: n ? String(n) : "" });
         chrome.action.setBadgeBackgroundColor({ tabId, color: "#10b981" });
       }
+      const site = siteOf(sender.tab?.url);
+      if (msg.count > 0 && site && siteOf(sender.url) === site) {
+        const had = panelTabs.get(tabId);
+        const newPage = !had || had.site !== site || (sender.frameId === 0 && had.page !== msg.page);
+        if (newPage) panelClosed.delete(tabId);
+        if (had && had.site !== site) lastFill.delete(tabId);
+        // Prefer the top frame; otherwise the first same-site frame with a login form.
+        if (newPage || sender.frameId === 0) panelTabs.set(tabId, { frameId: sender.frameId ?? 0, frameUrl: sender.url ?? "", site, topUrl: sender.tab!.url!, page: sender.frameId === 0 ? msg.page : had?.page });
+        if (newPage) await maybeShowPanel(tabId);
+      } else if (msg.count === 0 && panelTabs.get(tabId)?.frameId === (sender.frameId ?? 0)) {
+        panelTabs.delete(tabId);
+        chrome.tabs.sendMessage(tabId, { type: "hidePanel" } satisfies ContentCommand, { frameId: 0 }).catch(() => {});
+      }
       return null;
+    }
+    case "passwordStep": {
+      const lf = lastFill.get(tabId);
+      if (!session || !lf || lf.until < Date.now() || !sender.tab?.url || siteOf(sender.tab.url) !== lf.site || siteOf(sender.url) !== lf.site) return null;
+      const rec = items.find((i) => i.id === lf.itemId);
+      const p = rec && decrypt(rec);
+      if (!p?.fields?.password) return null;
+      lastFill.delete(tabId);
+      await chrome.tabs.sendMessage(tabId, { type: "fill", password: p.fields.password } satisfies ContentCommand, { frameId: sender.frameId ?? 0 });
+      return null;
+    }
     case "openMenu":
       menuFrames.set(tabId, { frameId: sender.frameId ?? 0, frameUrl: sender.url ?? "" });
       return null;
@@ -427,5 +561,8 @@ chrome.runtime.onMessage.addListener((msg, sender, reply: (r: Reply) => void) =>
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   menuFrames.delete(tabId);
+  panelTabs.delete(tabId);
+  panelClosed.delete(tabId);
+  lastFill.delete(tabId);
   pendingSaves.delete(tabId);
 });

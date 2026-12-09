@@ -10,6 +10,7 @@ function Options() {
   const [status, setStatus] = useState<Status | null>(null);
   const [url, setUrl] = useState("");
   const [lockAfter, setLockAfter] = useState(15);
+  const [panel, setPanel] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState("");
@@ -18,6 +19,7 @@ function Options() {
       setStatus(s);
       setUrl(s.serverUrl ?? "");
       setLockAfter(s.lockAfterMinutes);
+      setPanel(s.panelEnabled);
     });
   }, []);
 
@@ -70,6 +72,19 @@ function Options() {
           </Field>
           <Button variant="secondary" onClick={async () => { await send({ type: "setLockAfter", minutes: lockAfter }); setSaved("Auto-lock saved."); }}>Save</Button>
         </div>
+      </div>
+      <div className="space-y-3 rounded-2xl border border-zinc-200 p-6 dark:border-zinc-800">
+        <label className="flex items-start gap-3">
+          <input type="checkbox" checked={panel} className="mt-1 accent-emerald-600" onChange={async (e) => {
+            setPanel(e.target.checked);
+            await send({ type: "setPanelEnabled", enabled: e.target.checked });
+            await chrome.storage.local.remove("panelNever");
+          }} />
+          <span>
+            <span className="block font-semibold">Login page panel</span>
+            <span className="block text-sm text-zinc-500">On sites where you have a saved login, show a small panel at the top right with Fill, or Unlock when xVault is locked. Changing this also resets sites you chose "Never on this site" for.</span>
+          </span>
+        </label>
       </div>
       <BrowserManager />
       <p className="text-xs text-zinc-400">xVault is free software under the AGPL-3.0. Your vault is encrypted on this device before anything is sent to your server.</p>

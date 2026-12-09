@@ -11,6 +11,7 @@ import type { ContentCommand, ContentRequest } from "./shared/messages";
   (window as unknown as { __xvault?: boolean }).__xvault = true;
 
   const isTop = window === window.top;
+  const pageId = crypto.randomUUID(); // one per page load, so the background can tell a new page from the same one
   const send = (m: ContentRequest) => chrome.runtime.sendMessage(m).catch(() => {});
 
   // --- field detection ---------------------------------------------------------
@@ -26,8 +27,42 @@ import type { ContentCommand, ContentRequest } from "./shared/messages";
   const textLike = (el: Element): el is HTMLInputElement =>
     el instanceof HTMLInputElement && ["text", "email", "tel", ""].includes(el.type) && !el.disabled && !el.readOnly;
 
-  function passwordFields(root: ParentNode = document): HTMLInputElement[] {
-    return [...root.querySelectorAll<HTMLInputElement>("input[type=password]")].filter((i) => visible(i) && !i.disabled);
+  /** The open modal dialog on top, if any. Fields behind it are covered and must not be filled. */
+  function activeModal(): Element | null {
+    const dialogs = [...document.querySelectorAll("dialog[open], [role=dialog], [role=alertdialog], [aria-modal=true]")]
+      .filter((d) => d instanceof HTMLElement && visible(d) && d.querySelector("input"));
+    return dialogs[dialogs.length - 1] ?? null;
+  }
+
+  /** Not covered by something else: the element under its centre is the field (or part of it). */
+  function topmost(el: HTMLElement): boolean {
+    const r = el.getBoundingClientRect();
+    const x = r.left + Math.min(r.width / 2, 40), y = r.top + r.height / 2;
+    if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) return true; // off screen: cannot tell
+    const root = el.getRootNode() as Document | ShadowRoot;
+    const hit = (root.elementFromPoint ? root.elementFromPoint(x, y) : document.elementFromPoint(x, y)) as Element | null;
+    if (!hit) return true;
+    if (hit === el || el.contains(hit)) return true;
+    if (hit instanceof HTMLLabelElement && hit.control === el) return true;
+    // Decorations drawn over the field inside the same small wrapper (floating labels, icons).
+    const wrap = el.parentElement?.parentElement;
+    return !!wrap && wrap.contains(hit) && !hit.querySelector?.("input") && wrap.getBoundingClientRect().height < r.height * 3;
+  }
+
+  /** A field the user can see and type into right now. */
+  function usable(el: HTMLInputElement): boolean {
+    if (el.disabled || el.readOnly || !visible(el)) return false;
+    const modal = activeModal();
+    if (modal && !modal.contains(el)) return false;
+    return topmost(el);
+  }
+
+  function scopeFor(hint?: Element | null): ParentNode {
+    return activeModal() ?? (hint instanceof HTMLInputElement ? hint.form : null) ?? document;
+  }
+
+  function passwordFields(root: ParentNode = scopeFor()): HTMLInputElement[] {
+    return [...root.querySelectorAll<HTMLInputElement>("input[type=password]")].filter(usable);
   }
 
   function isOtp(el: HTMLInputElement) {
@@ -36,8 +71,8 @@ import type { ContentCommand, ContentRequest } from "./shared/messages";
   }
 
   function usernameFor(pw: HTMLInputElement | null): HTMLInputElement | null {
-    const scope: ParentNode = pw?.form ?? document;
-    const inputs = [...scope.querySelectorAll("input")].filter((i) => textLike(i) && visible(i) && !isOtp(i));
+    const scope: ParentNode = pw?.form ?? scopeFor(pw);
+    const inputs = [...scope.querySelectorAll("input")].filter((i) => textLike(i) && !isOtp(i) && !isSearch(i) && usable(i));
     const byHint = inputs.find((i) => /username|email/.test(i.autocomplete) || /user|login|email|account/i.test(`${i.name} ${i.id}`));
     if (byHint) return byHint;
     if (!pw) return inputs[0] ?? null;
@@ -47,15 +82,23 @@ import type { ContentCommand, ContentRequest } from "./shared/messages";
     return best;
   }
 
+  const isSearch = (el: HTMLInputElement) => el.type === "search" || el.getAttribute("role") === "combobox" || /search|query|\bq\b/i.test(`${el.name} ${el.id} ${el.placeholder}`);
+
+  /** Username-first step (email or username only, password on the next screen). */
+  function usernameFirstField(): HTMLInputElement | null {
+    return [...scopeFor().querySelectorAll("input")].find((i) => textLike(i) && !isOtp(i) && !isSearch(i) && usable(i) &&
+      (/username|email|webauthn/.test(i.autocomplete) || /^(user(name)?|login|email|identifier|session\[username_or_email\])$/i.test(i.name || i.id))) ?? null;
+  }
+
   /** A field xVault should decorate: a password field, or the username field of a login form. */
   function isLoginField(el: EventTarget | null): el is HTMLInputElement {
-    if (!(el instanceof HTMLInputElement) || !visible(el)) return false;
+    if (!(el instanceof HTMLInputElement) || !usable(el)) return false;
     if (el.type === "password") return !isNewPassword(el);
-    if (!textLike(el) || isOtp(el)) return false;
-    const pw = passwordFields(el.form ?? document)[0] ?? null;
+    if (!textLike(el) || isOtp(el) || isSearch(el)) return false;
+    const pw = passwordFields(el.form ?? scopeFor(el))[0] ?? null;
     if (pw) return usernameFor(pw) === el;
     // Username-first flows (email page, then password page).
-    return /username|email/.test(el.autocomplete) || /^(user(name)?|login|email|identifier)$/i.test(el.name || el.id);
+    return usernameFirstField() === el;
   }
 
   const isNewPassword = (el: HTMLInputElement) => el.autocomplete === "new-password";
@@ -71,7 +114,7 @@ import type { ContentCommand, ContentRequest } from "./shared/messages";
       background:#0f172a url("${chrome.runtime.getURL("icons/32.png")}") center/16px no-repeat;box-shadow:0 1px 3px rgba(0,0,0,.25);opacity:.9}
     .btn:hover{opacity:1}
     iframe{position:absolute;border:0;border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.22);color-scheme:normal;background:transparent}
-    iframe.save{position:fixed;top:16px;right:16px;width:360px;height:150px}`;
+    iframe.save,iframe.panel{position:fixed;top:16px;right:16px;width:360px;height:150px}`;
   shadow.append(style);
   let mounted = false;
   const mount = () => {
@@ -89,6 +132,8 @@ import type { ContentCommand, ContentRequest } from "./shared/messages";
   let anchor: HTMLInputElement | null = null;
   let menu: HTMLIFrameElement | null = null;
   let save: HTMLIFrameElement | null = null;
+  let panel: HTMLIFrameElement | null = null;
+  const seenPw = new WeakSet<HTMLInputElement>();
 
   function place(el: HTMLElement, field: HTMLInputElement, below: boolean) {
     const r = field.getBoundingClientRect();
@@ -171,9 +216,12 @@ import type { ContentCommand, ContentRequest } from "./shared/messages";
 
   function fill(cmd: Extract<ContentCommand, { type: "fill" }>) {
     // Prefer the form the user is working in; otherwise the first visible login form.
-    const focusForm = anchor?.form ?? (document.activeElement as HTMLInputElement | null)?.form ?? null;
-    const pw = (focusForm ? passwordFields(focusForm) : passwordFields()).find((p) => !isNewPassword(p)) ?? null;
-    const user = usernameFor(pw) ?? (anchor && anchor.type !== "password" ? anchor : null);
+    closeMenu(); // our own menu must not count as something covering the fields
+    // Only visible, uncovered fields count: an open dialog wins over the page behind it.
+    const a = anchor && anchor.isConnected && usable(anchor) ? anchor : null;
+    const focusForm = a?.form ?? (document.activeElement instanceof HTMLInputElement && usable(document.activeElement) ? document.activeElement.form : null);
+    const pw = passwordFields(focusForm ?? scopeFor(a)).find((p) => !isNewPassword(p)) ?? null;
+    const user = (pw ? usernameFor(pw) : null) ?? (a && a.type !== "password" ? a : null) ?? (pw ? null : usernameFirstField());
     let filled = false;
     if (user && cmd.username) {
       setValue(user, cmd.username);
@@ -182,9 +230,10 @@ import type { ContentCommand, ContentRequest } from "./shared/messages";
     if (pw && cmd.password) {
       setValue(pw, cmd.password);
       filled = true;
+      seenPw.add(pw);
     }
     if (!filled && cmd.totp) {
-      const otp = [...document.querySelectorAll("input")].find((i) => textLike(i) && visible(i) && isOtp(i));
+      const otp = [...scopeFor().querySelectorAll("input")].find((i) => textLike(i) && isOtp(i) && usable(i));
       if (otp) setValue(otp, cmd.totp);
     }
     closeMenu();
@@ -216,8 +265,21 @@ import type { ContentCommand, ContentRequest } from "./shared/messages";
     if (e.isTrusted && e.key === "Enter" && e.target instanceof HTMLInputElement && e.target.type === "password") captureSubmit(e.target.form);
   }, true);
 
+  function showPanel(height: number) {
+    if (!isTop || save) return;
+    panel?.remove();
+    panel = document.createElement("iframe");
+    panel.className = "panel";
+    panel.style.height = `${height}px`;
+    panel.src = chrome.runtime.getURL("frame.html#panel");
+    mount();
+    shadow.append(panel);
+  }
+
   function showSave() {
     if (!isTop || save) return;
+    panel?.remove();
+    panel = null;
     save = document.createElement("iframe");
     save.className = "save";
     save.src = chrome.runtime.getURL("frame.html#save");
@@ -235,6 +297,8 @@ import type { ContentCommand, ContentRequest } from "./shared/messages";
       case "showSave": showSave(); break;
       case "hideSave": save?.remove(); save = null; break;
       case "showMenu": openMenu(); break;
+      case "showPanel": showPanel(msg.height); break;
+      case "hidePanel": panel?.remove(); panel = null; break;
       case "ping": break;
     }
     reply(true);
@@ -244,16 +308,24 @@ import type { ContentCommand, ContentRequest } from "./shared/messages";
   // Tell the background how many login forms are here (for the toolbar badge).
   let reported = -1;
   const report = () => {
-    const n = passwordFields().length;
+    const pws = passwordFields();
+    const n = pws.length || (usernameFirstField() ? 1 : 0);
     if (n !== reported) {
       reported = n;
-      send({ type: "forms", count: n });
+      send({ type: "forms", count: n, page: pageId });
+    }
+    // Second step of a username-first login: a new, empty password field appeared.
+    const fresh = pws.find((p) => !seenPw.has(p) && !p.value && !isNewPassword(p));
+    if (fresh) {
+      pws.forEach((p) => seenPw.add(p));
+      send({ type: "passwordStep" });
     }
   };
-  report();
+  if (document.readyState === "complete") report();
+  else addEventListener("load", report, { once: true });
   let t = 0;
   new MutationObserver(() => {
     clearTimeout(t);
     t = window.setTimeout(report, 400);
-  }).observe(document.documentElement, { childList: true, subtree: true });
+  }).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["style", "class", "hidden", "open", "aria-hidden"] });
 })();
