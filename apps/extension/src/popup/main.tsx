@@ -113,6 +113,9 @@ function PasskeyButton({ onDone, onError }: { onDone: () => void; onError: (e: s
     onError("");
     try {
       const begin = await send<{ challenge_id: string; options: { challenge: string; rpId: string; timeout: number } }>({ type: "passkeyBegin" });
+      if (!begin?.options?.challenge || !begin.options.rpId) {
+        throw new Error("Could not start passkey unlock. Reload the xVault extension in chrome://extensions and make sure your xVault server is up to date.");
+      }
       const o = begin.options;
       const cred = (await navigator.credentials.get({
         publicKey: {

@@ -168,7 +168,15 @@ async function api<T>(method: string, path: string, body?: unknown): Promise<T> 
     credentials: "omit",
     cache: "no-store",
   });
-  const data = res.status === 204 ? null : await res.json().catch(() => ({}));
+  let data: unknown = null;
+  if (res.status !== 204) {
+    try {
+      data = await res.json();
+    } catch {
+      if (res.ok) throw new Error(`Unexpected response from your xVault server (${res.status}). Check the server URL and version.`);
+      data = {};
+    }
+  }
   if (!res.ok) {
     if (res.status === 401 && session) await lock();
     if (res.status === 503) throw new Error("Your xVault server is sealed. Unseal it in the web vault first.");
@@ -604,6 +612,8 @@ async function handlePage(msg: PageRequest, sender: chrome.runtime.MessageSender
       await addLogin(msg.name, msg.url, msg.username, msg.password, msg.workspaceId);
       await sync(true);
       return null;
+    default:
+      throw new Error(`Unsupported extension request "${(msg as { type?: string }).type ?? ""}". Reload the xVault extension in chrome://extensions.`);
   }
 }
 
