@@ -1,6 +1,10 @@
 <div align="center">
 
-# xVault
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/chrome-web-store/wordmark-horizontal-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="assets/chrome-web-store/wordmark-horizontal-light.svg">
+  <img alt="xVault" src="assets/chrome-web-store/wordmark-horizontal-light.svg" height="56">
+</picture>
 
 **A self-hosted, zero-knowledge password and secrets manager with post-quantum encryption and a sealed server.**
 
@@ -9,6 +13,10 @@
 ![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-059669)
 ![Post-quantum](https://img.shields.io/badge/crypto-ML--KEM--768%20%2B%20ML--DSA--65-2563eb)
 ![Self-hosted](https://img.shields.io/badge/deploy-Docker%20Compose%20%7C%20Dokploy-18181b)
+
+<br>
+
+<img src="assets/chrome-web-store/screenshot-01-vault.png" alt="xVault Web Vault — Your vault, your server" width="100%">
 
 </div>
 
@@ -23,6 +31,14 @@ vault: after every restart it holds no keys until you unseal it with a quorum of
 > setup token, unseal shares, master password and recovery key are for, with diagrams and a
 > "what to do when…" section for lost passwords, lost shares, reboots and stolen devices.
 > Download the file and open it in a browser. GitHub shows HTML files as source.
+
+## Screenshots
+
+| One-click autofill | Post-quantum extension popup |
+|---|---|
+| ![One-click autofill](assets/chrome-web-store/screenshot-02-autofill.png) | ![Post-quantum encryption](assets/chrome-web-store/screenshot-03-popup.png) |
+| **Workspaces & vault health** | **Passkey and YubiKey unlock** |
+| ![Workspaces for every secret type](assets/chrome-web-store/screenshot-04-health.png) | ![Passkey and YubiKey unlock](assets/chrome-web-store/screenshot-05-passkeys.png) |
 
 ## Features
 

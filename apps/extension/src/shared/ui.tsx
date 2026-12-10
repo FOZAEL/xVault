@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { createContext, forwardRef, useContext, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
+import { createContext, forwardRef, useContext, useId, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
 import { Check, Copy, Eye, EyeOff, Loader2 } from "lucide-react";
 
 export function cx(...c: (string | false | null | undefined)[]) {
@@ -74,10 +74,36 @@ export function ErrorText({ children }: { children: ReactNode }) {
   return <p className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700 dark:bg-red-950/50 dark:text-red-300">{children}</p>;
 }
 
+/** The xVault mark (an X around an emerald core), from assets/chrome-web-store/icon.svg. */
+export function Mark({ className }: { className?: string }) {
+  const id = useId().replace(/:/g, "");
+  return (
+    <svg viewBox="16 16 96 96" className={className} aria-hidden="true">
+      <defs>
+        <linearGradient id={`bg${id}`} x1="64" y1="16" x2="64" y2="112" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#1c1c22" />
+          <stop offset="100%" stopColor="#0d0d11" />
+        </linearGradient>
+        <linearGradient id={`core${id}`} x1="0.5" y1="0" x2="0.5" y2="1">
+          <stop offset="0%" stopColor="#34d399" />
+          <stop offset="100%" stopColor="#059669" />
+        </linearGradient>
+      </defs>
+      <rect x="16" y="16" width="96" height="96" rx="22" fill={`url(#bg${id})`} />
+      <rect x="16.75" y="16.75" width="94.5" height="94.5" rx="21.25" stroke="#2e2e38" strokeWidth="1.5" fill="none" />
+      <polygon points="37,34 51,34 60.7,48.5 52.9,57.8" fill="#fafafa" />
+      <polygon points="91,34 77,34 67.3,48.5 75.1,57.8" fill="#fafafa" />
+      <polygon points="37,94 51,94 60.7,79.5 52.9,70.2" fill="#fafafa" />
+      <polygon points="91,94 77,94 67.3,79.5 75.1,70.2" fill="#fafafa" />
+      <polygon points="64,51.5 74.5,64 64,76.5 53.5,64" fill={`url(#core${id})`} />
+    </svg>
+  );
+}
+
 export function Logo({ className }: { className?: string }) {
   return (
     <span className={cx("inline-flex items-center gap-2 font-semibold tracking-tight", className)}>
-      <span className="grid size-6 place-items-center rounded-md bg-zinc-900 text-[11px] font-bold text-emerald-400 dark:bg-white dark:text-emerald-600">x</span>
+      <Mark className="size-6" />
       xVault
     </span>
   );

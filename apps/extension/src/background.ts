@@ -732,3 +732,10 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   lastFill.delete(tabId);
   pendingSaves.delete(tabId);
 });
+
+// First install: open the options page so people can enter their own server's address.
+chrome.runtime.onInstalled.addListener(async ({ reason }) => {
+  if (reason !== chrome.runtime.OnInstalledReason.INSTALL) return;
+  const { serverUrl } = await chrome.storage.local.get("serverUrl");
+  if (!serverUrl) chrome.runtime.openOptionsPage();
+});

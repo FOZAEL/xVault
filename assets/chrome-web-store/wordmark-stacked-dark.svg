@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 156" width="180" height="156" fill="none">
+  <defs>
+    <linearGradient id="tileBg" x1="90" y1="14" x2="90" y2="94" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#222229"/>
+      <stop offset="100%" stop-color="#131318"/>
+    </linearGradient>
+    <linearGradient id="coreEmerald" x1="0.5" y1="0" x2="0.5" y2="1">
+      <stop offset="0%" stop-color="#34d399"/>
+      <stop offset="100%" stop-color="#10b981"/>
+    </linearGradient>
+  </defs>
+  <!-- Mark (80x80 centered at x=50, y=14) -->
+  <rect x="50" y="14" width="80" height="80" rx="18.5" fill="url(#tileBg)"/>
+  <rect x="50.65" y="14.65" width="78.7" height="78.7" rx="17.85" stroke="#343440" stroke-width="1.3"/>
+  <g transform="translate(50,14) scale(0.833333) translate(-16,-16)">
+    <polygon points="37,34 51,34 60.7,48.5 52.9,57.8" fill="#fafafa"/>
+    <polygon points="91,34 77,34 67.3,48.5 75.1,57.8" fill="#fafafa"/>
+    <polygon points="37,94 51,94 60.7,79.5 52.9,70.2" fill="#fafafa"/>
+    <polygon points="91,94 77,94 67.3,79.5 75.1,70.2" fill="#fafafa"/>
+    <polygon points="64,51.5 74.5,64 64,76.5 53.5,64" fill="url(#coreEmerald)"/>
+  </g>
+  <!-- Wordmark (Dark background variant, stacked) -->
+  <text x="90" y="136" text-anchor="middle" fill="#fafafa" font-family="Inter, 'Segoe UI Variable Display', 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif" font-size="34" font-weight="650" letter-spacing="-0.03em">xVault</text>
+</svg>

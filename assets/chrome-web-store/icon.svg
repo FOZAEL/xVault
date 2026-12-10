@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" fill="none">
+  <defs>
+    <linearGradient id="tileBg" x1="64" y1="16" x2="64" y2="112" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1c1c22"/>
+      <stop offset="100%" stop-color="#0d0d11"/>
+    </linearGradient>
+    <linearGradient id="coreEmerald" x1="0.5" y1="0" x2="0.5" y2="1">
+      <stop offset="0%" stop-color="#34d399"/>
+      <stop offset="100%" stop-color="#059669"/>
+    </linearGradient>
+  </defs>
+  <!-- 96x96 icon artwork centered inside 128x128 transparent canvas (16px safe margin) -->
+  <rect x="16" y="16" width="96" height="96" rx="22" fill="url(#tileBg)"/>
+  <rect x="16.75" y="16.75" width="94.5" height="94.5" rx="21.25" stroke="#2e2e38" stroke-width="1.5"/>
+  <!-- Architectural interlocking X struts -->
+  <polygon points="37,34 51,34 60.7,48.5 52.9,57.8" fill="#fafafa"/>
+  <polygon points="91,34 77,34 67.3,48.5 75.1,57.8" fill="#fafafa"/>
+  <polygon points="37,94 51,94 60.7,79.5 52.9,70.2" fill="#fafafa"/>
+  <polygon points="91,94 77,94 67.3,79.5 75.1,70.2" fill="#fafafa"/>
+  <!-- Post-quantum sealed emerald core -->
+  <polygon points="64,51.5 74.5,64 64,76.5 53.5,64" fill="url(#coreEmerald)"/>
+</svg>

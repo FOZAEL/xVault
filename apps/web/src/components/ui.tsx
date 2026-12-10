@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import React, { createContext, forwardRef, useContext, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
+import React, { createContext, forwardRef, useContext, useId, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
 import { Check, Copy, Eye, EyeOff, Loader2 } from "lucide-react";
 import { copySecret } from "../lib/clipboard";
 
@@ -106,14 +106,36 @@ export function AuthCard({ title, subtitle, children }: { title: string; subtitl
   );
 }
 
+/** The xVault mark (an X around an emerald core), from assets/chrome-web-store/icon.svg. */
+export function Mark({ className }: { className?: string }) {
+  const id = useId().replace(/:/g, "");
+  return (
+    <svg viewBox="16 16 96 96" className={className} aria-hidden="true">
+      <defs>
+        <linearGradient id={`bg${id}`} x1="64" y1="16" x2="64" y2="112" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#1c1c22" />
+          <stop offset="100%" stopColor="#0d0d11" />
+        </linearGradient>
+        <linearGradient id={`core${id}`} x1="0.5" y1="0" x2="0.5" y2="1">
+          <stop offset="0%" stopColor="#34d399" />
+          <stop offset="100%" stopColor="#059669" />
+        </linearGradient>
+      </defs>
+      <rect x="16" y="16" width="96" height="96" rx="22" fill={`url(#bg${id})`} />
+      <rect x="16.75" y="16.75" width="94.5" height="94.5" rx="21.25" stroke="#2e2e38" strokeWidth="1.5" fill="none" />
+      <polygon points="37,34 51,34 60.7,48.5 52.9,57.8" fill="#fafafa" />
+      <polygon points="91,34 77,34 67.3,48.5 75.1,57.8" fill="#fafafa" />
+      <polygon points="37,94 51,94 60.7,79.5 52.9,70.2" fill="#fafafa" />
+      <polygon points="91,94 77,94 67.3,79.5 75.1,70.2" fill="#fafafa" />
+      <polygon points="64,51.5 74.5,64 64,76.5 53.5,64" fill={`url(#core${id})`} />
+    </svg>
+  );
+}
+
 export function Logo({ className }: { className?: string }) {
   return (
     <div className={cx("flex items-center gap-2.5", className)}>
-      <div className="flex size-8 items-center justify-center rounded-lg bg-zinc-900 dark:bg-white">
-        <svg viewBox="0 0 32 32" className="size-5">
-          <path d="M10 9l12 14M22 9L10 23" className="stroke-white dark:stroke-zinc-900" strokeWidth="3" strokeLinecap="round" />
-        </svg>
-      </div>
+      <Mark className="size-8" />
       <span className="text-lg font-semibold tracking-tight">xVault</span>
     </div>
   );

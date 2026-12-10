@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Privacy policy · xVault</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="stylesheet" href="/privacy.css" />
+</head>
+<body>
+<main>
+  <header><img src="/favicon.svg" alt="" /><span>xVault</span></header>
+  <h1>Privacy policy</h1>
+  <p class="updated">For the xVault web vault and the xVault browser extension. Last updated 10 December 2026.</p>
+
+  <div class="card">
+    <p><strong>In short:</strong> xVault is a password manager you host yourself. The extension talks only to the xVault server whose address you enter. Your vault is encrypted on your device before it is sent, so not even that server can read it. The extension's publisher receives no data at all: no analytics, no telemetry, no ads, no tracking.</p>
+  </div>
+
+  <h2>Who handles your data</h2>
+  <p>Each xVault server is run by whoever installs it: you, your company or someone you trust. That operator is responsible for the server and the data stored on it. The publisher of the extension does not run a server for you, and nothing from the extension is sent to the publisher.</p>
+
+  <h2>What the extension stores and sends</h2>
+  <table>
+    <thead><tr><th>Data</th><th>Where it goes</th><th>Why</th></tr></thead>
+    <tbody>
+      <tr><td>Your vault items (passwords, keys, notes and other secrets)</td><td>Encrypted on your device, then stored on your xVault server</td><td>To keep and sync your vault. The server stores ciphertext only.</td></tr>
+      <tr><td>Your master password</td><td>Never leaves your device</td><td>Used only to derive your keys (Argon2id).</td></tr>
+      <tr><td>Your email address</td><td>Your xVault server, and this browser (to prefill the unlock screen)</td><td>To sign you in.</td></tr>
+      <tr><td>Passkey sign-in data</td><td>Your xVault server (signature only)</td><td>To check a passkey unlock. The passkey's secret stays on your device.</td></tr>
+      <tr><td>Page address and login form fields of the tab you are on</td><td>Stays in the extension</td><td>To suggest and fill the matching login, and to offer to save a new one. Page content is never sent anywhere.</td></tr>
+      <tr><td>A random device ID, your browser and system name, and your IP address</td><td>Your xVault server</td><td>So the server's activity log can show sign-ins and warn you about new devices.</td></tr>
+      <tr><td>Settings (server address, auto-lock time, "never on this site" choices as hashes)</td><td>This browser (<code>chrome.storage.local</code>)</td><td>To remember your preferences.</td></tr>
+      <tr><td>Unlocked keys and the session</td><td>This browser's memory (<code>chrome.storage.session</code>), cleared on lock and when the browser closes</td><td>So the extension stays unlocked until it auto-locks.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Breach checks</h2>
+  <p>When you ask the web vault to check for breached passwords, your xVault server asks <a href="https://haveibeenpwned.com/Passwords">Have I Been Pwned</a> for hashes that share the first 5 characters of each password's SHA-1 hash. The password and its full hash never leave your device.</p>
+
+  <h2>What we do not do</h2>
+  <ul>
+    <li>No analytics, telemetry, crash reporting or advertising.</li>
+    <li>No selling, renting or sharing of data with anyone.</li>
+    <li>No use of your data for anything other than the password manager features you use.</li>
+    <li>No remote code: everything the extension runs ships inside it.</li>
+  </ul>
+
+  <h2>Clipboard</h2>
+  <p>When you copy a secret, xVault clears the clipboard after 30 seconds if it still holds that secret.</p>
+
+  <h2>Deleting your data</h2>
+  <p>Lock the extension and remove it to delete everything it stored in your browser. Data on your xVault server can be deleted in the web vault, or by the server's operator.</p>
+
+  <h2>Changes</h2>
+  <p>If this policy changes, the new version is published at this address with a new date.</p>
+
+  <h2>Contact</h2>
+  <p>For questions about data on a particular server, contact that server's operator. For questions about the extension, use the support link on its Chrome Web Store page.</p>
+</main>
+</body>
+</html>
