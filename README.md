@@ -8,7 +8,7 @@
 
 **A self-hosted, zero-knowledge password and secrets manager with post-quantum encryption and a sealed server.**
 
-[Setup and security guide](docs/guide.html) · [Encryption format](docs/FORMAT.md) · [Security policy](SECURITY.md) · [Releases](https://github.com/FOZAEL/xVault/releases)
+[Setup and security guide](docs/guide.html) · [Encryption format](docs/FORMAT.md) · [Security policy](SECURITY.md) · [Privacy policy](PRIVACY.md) · [Releases](https://github.com/FOZAEL/xVault/releases)
 
 ![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-059669)
 ![Post-quantum](https://img.shields.io/badge/crypto-ML--KEM--768%20%2B%20ML--DSA--65-2563eb)
