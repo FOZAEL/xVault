@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlarmClock, Archive, ArrowDownUp, FileUp, ShieldAlert, ShieldCheck, Tag, KeyRound, Layers, Lock, Plus, Search, Settings2, ShieldOff, Star, Trash2, UserCog } from "lucide-react";
+import { AlarmClock, Archive, FileUp, ShieldAlert, ShieldCheck, Tag, KeyRound, Layers, Lock, Plus, Search, Settings2, ShieldOff, Star, Trash2, UserCog } from "lucide-react";
 import {
   TEMPLATES, decryptItem, encryptItem, uuidv7, expiryState, searchText, templateFor, randomBytes, toB64url, fromB64url,
   encryptAttachment, decryptAttachment, MAX_ATTACHMENT, wipe, refreshWorkspaces, auditVault, visibleIssues, secretTag,
@@ -17,17 +17,11 @@ import { HistoryModal, PasswordModal, RepromptModal, SealModal, TypePicker } fro
 import { Button, CopiedContext, ErrorText, Input, Logo, Spinner, cx, errMsg } from "../components/ui";
 import { ImportModal } from "../components/ImportModal";
 import { SecurityPage } from "../components/SecurityPage";
+import { SORTS, SortMenu, type Sort } from "../components/SortMenu";
 import { HEALTH_LABEL, HEALTH_ORDER, HealthSummary, ItemHealth, checkBreaches } from "../components/Health";
 import { MoveModal, NewWorkspaceModal, WorkspaceSettings, WorkspaceSwitcher } from "../components/Workspaces";
 
 type Filter = { kind: "all" } | { kind: "favorites" } | { kind: "expiring" } | { kind: "trash" } | { kind: "archived" } | { kind: "type"; type: string } | { kind: "tag"; tag: string } | { kind: "health"; sub?: HealthKind };
-type Sort = "name" | "used" | "updated" | "created";
-const SORTS: { id: Sort; label: string }[] = [
-  { id: "name", label: "Name" },
-  { id: "used", label: "Last used" },
-  { id: "updated", label: "Recently changed" },
-  { id: "created", label: "Recently added" },
-];
 const SORT_KEY = "xv.sort";
 
 const AUTO_LOCK_MS = 15 * 60 * 1000;
@@ -324,14 +318,7 @@ export function VaultScreen({ session, onLock, onSealed }: { session: Session; o
         </div>
         <div className="flex items-center justify-between px-4 pb-1 text-xs text-zinc-500">
           <span className="tabular-nums">{rows ? `${visible.length} item${visible.length === 1 ? "" : "s"}` : ""}</span>
-          <label className="inline-flex items-center gap-1.5">
-            <ArrowDownUp className="size-3.5" />
-            <span className="sr-only">Sort by</span>
-            <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="Sort by"
-              className="cursor-pointer rounded bg-transparent py-0.5 pr-1 text-xs text-zinc-600 outline-none hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100">
-              {SORTS.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
-            </select>
-          </label>
+          <SortMenu value={sort} onChange={setSort} />
         </div>
         <div className="flex-1 overflow-y-auto px-2 pb-3">
           {!rows && <Spinner label="Decrypting…" />}

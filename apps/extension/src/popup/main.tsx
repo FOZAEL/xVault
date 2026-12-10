@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { StrictMode, useCallback, useEffect, useMemo, useState } from "react";
+import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { Archive, ArchiveRestore, ArrowLeft, Check, Trash2, ChevronsUpDown, ExternalLink, KeyRound, Layers, Lock, Plus, RefreshCw, Search, Settings, Star, User, Users, Wand2 } from "lucide-react";
-import { TEMPLATES, generatePassphrase, generatePassword, templateFor, type Item } from "@xvault/crypto";
+import { Archive, ArchiveRestore, ArrowLeft, Check, Trash2, ChevronsUpDown, ExternalLink, Fingerprint, KeyRound, Layers, Lock, Plus, RefreshCw, Search, Settings, Star, User, Users, Wand2 } from "lucide-react";
+import { PASSKEY_PRF_SALT, TEMPLATES, fromB64url, toB64url, generatePassphrase, generatePassword, templateFor, type Item } from "@xvault/crypto";
 import { iconFor } from "../shared/icons";
 import { send, type ItemSummary, type Status, type WorkspaceSummary } from "../shared/messages";
 import { Button, CopyButton, ErrorText, Favicon, Field, Input, ItemIdContext, Logo, PasswordInput, copySecret, cx } from "../shared/ui";
@@ -85,9 +85,73 @@ function Unlock({ status, onDone }: { status: Status; onDone: () => void }) {
         </Field>
         <ErrorText>{error}</ErrorText>
         <Button type="submit" className="w-full" loading={busy}>{busy ? "Unlocking…" : "Unlock"}</Button>
+        <PasskeyButton onDone={onDone} onError={setError} />
         <p className="text-center text-[11px] text-zinc-400">Your password never leaves this device. Unlocking takes a few seconds on purpose.</p>
       </form>
     </Shell>
+  );
+}
+
+const IN_WINDOW = location.hash === "#passkey";
+const NOT_ALLOWED = "The passkey prompt was closed or timed out.";
+
+/**
+ * Unlock with a passkey (YubiKey, Windows Hello, phone). Chrome lets the extension use the passkeys of your
+ * xVault server's domain. The ceremony runs in a small window, because the toolbar popup closes as soon as the
+ * system passkey dialog takes focus.
+ */
+function PasskeyButton({ onDone, onError }: { onDone: () => void; onError: (e: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  const started = useRef(false);
+  const run = useCallback(async () => {
+    if (!IN_WINDOW) {
+      await chrome.windows.create({ url: chrome.runtime.getURL("popup.html#passkey"), type: "popup", width: 380, height: 600 });
+      window.close();
+      return;
+    }
+    setBusy(true);
+    onError("");
+    try {
+      const begin = await send<{ challenge_id: string; options: { challenge: string; rpId: string; timeout: number } }>({ type: "passkeyBegin" });
+      const o = begin.options;
+      const cred = (await navigator.credentials.get({
+        publicKey: {
+          challenge: fromB64url(o.challenge) as Uint8Array<ArrayBuffer>,
+          rpId: o.rpId,
+          timeout: o.timeout,
+          userVerification: "required",
+          extensions: { prf: { eval: { first: PASSKEY_PRF_SALT as Uint8Array<ArrayBuffer> } } } as AuthenticationExtensionsClientInputs,
+        },
+      })) as PublicKeyCredential | null;
+      if (!cred) throw new Error("No passkey was chosen.");
+      const prf = (cred.getClientExtensionResults() as { prf?: { results?: { first?: ArrayBuffer } } }).prf?.results?.first;
+      if (!prf) throw new Error("This passkey cannot unlock a vault (no PRF support). Use a YubiKey 5, Windows Hello or a recent phone.");
+      const r = cred.response as AuthenticatorAssertionResponse;
+      if (!r.userHandle) throw new Error("This passkey did not say which account it belongs to.");
+      const b = (x: ArrayBuffer) => toB64url(new Uint8Array(x));
+      await send({
+        type: "passkeyUnlock", challenge_id: begin.challenge_id, credential_id: b(cred.rawId), client_data_json: b(r.clientDataJSON),
+        authenticator_data: b(r.authenticatorData), signature: b(r.signature), user_handle: b(r.userHandle), prf: b(prf),
+      });
+      onDone();
+      window.close();
+    } catch (e) {
+      onError(e instanceof DOMException && e.name === "NotAllowedError" ? NOT_ALLOWED : e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }, [onDone, onError]);
+  useEffect(() => {
+    if (IN_WINDOW && !started.current) {
+      started.current = true;
+      run();
+    }
+  }, [run]);
+  if (typeof PublicKeyCredential !== "function") return null;
+  return (
+    <Button type="button" variant="secondary" className="w-full" loading={busy} onClick={run}>
+      <Fingerprint className="size-4" /> Unlock with a passkey
+    </Button>
   );
 }
 

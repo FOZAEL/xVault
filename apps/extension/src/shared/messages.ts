@@ -37,6 +37,18 @@ export type PageRequest =
   | { type: "setServer"; url: string }
   | { type: "setLockAfter"; minutes: number }
   | { type: "unlock"; email: string; password: string }
+  | { type: "passkeyBegin" }
+  | {
+      type: "passkeyUnlock";
+      challenge_id: string;
+      credential_id: string;
+      client_data_json: string;
+      authenticator_data: string;
+      signature: string;
+      user_handle: string;
+      /** The passkey's PRF output (base64url); it stays inside the extension. */
+      prf: string;
+    }
   | { type: "lock" }
   | { type: "list"; pageUrl?: string }
   | { type: "get"; id: string }

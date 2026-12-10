@@ -114,7 +114,7 @@ try {
   await popup.goto(`chrome-extension://${extId}/popup.html`);
   await popup.getByLabel("Email").fill(EMAIL);
   await popup.getByLabel("Master password").fill(PASSWORD);
-  await popup.getByRole("button", { name: "Unlock" }).click();
+  await popup.getByRole("button", { name: "Unlock", exact: true }).click();
   await popup.getByPlaceholder("Search vault").waitFor({ timeout: 60_000 });
   await popup.getByText("Test site").first().waitFor();
   step("unlocked from the popup, items listed");

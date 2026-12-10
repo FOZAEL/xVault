@@ -6,7 +6,7 @@
 // to chrome.storage.local.
 import {
   deriveLogin, unlockWithWrapKey, decryptItem, encryptItem, lockAccount, uuidv7, refreshWorkspaces, totpNow, parseTotp,
-  fromB64url, toB64url, templateFor, wipe, TEMPLATE_BY_TYPE,
+  fromB64url, toB64url, templateFor, wipe, TEMPLATE_BY_TYPE, unlockWithPasskey,
   type AccountBundle, type Item, type ItemRecord, type KdfParams, type UnlockedAccount,
 } from "@xvault/crypto";
 import { siteOf, urlMatches } from "./shared/match";
@@ -288,8 +288,26 @@ async function unlock(email: string, password: string) {
   const res = await api<{ token: string; account: AccountBundle }>("POST", "/api/accounts/login", { email, auth_key: authKey });
   const account = unlockWithWrapKey(res.account, wrapKey);
   wipe(wrapKey);
-  session = { token: res.token, email: res.account.email, account };
-  await chrome.storage.local.set({ lastEmail: res.account.email });
+  await startSession(res.token, res.account, account);
+}
+
+/** Passkey unlock: the popup ran the WebAuthn ceremony; the server checks the signature, the PRF secret opens the keys. */
+async function unlockWithPasskeyAssertion(msg: Extract<PageRequest, { type: "passkeyUnlock" }>) {
+  const { prf, ...assertion } = msg;
+  const { type: _t, ...body } = assertion;
+  const res = await api<{ token: string; account: AccountBundle; passkey_wrapped_account_key: string }>("POST", "/api/passkeys/login/finish", body);
+  const secret = fromB64url(prf);
+  try {
+    const account = unlockWithPasskey(res.account, res.passkey_wrapped_account_key, secret);
+    await startSession(res.token, res.account, account);
+  } finally {
+    wipe(secret);
+  }
+}
+
+async function startSession(token: string, bundle: AccountBundle, account: UnlockedAccount) {
+  session = { token, email: bundle.email, account };
+  await chrome.storage.local.set({ lastEmail: bundle.email });
   await persist();
   await sync(true);
   await touch();
@@ -371,6 +389,11 @@ async function handlePage(msg: PageRequest, sender: chrome.runtime.MessageSender
       return null;
     case "unlock":
       await unlock(msg.email, msg.password);
+      return null;
+    case "passkeyBegin":
+      return api("POST", "/api/passkeys/login/begin", {});
+    case "passkeyUnlock":
+      await unlockWithPasskeyAssertion(msg);
       return null;
     case "lock":
       await lock();

@@ -34,7 +34,7 @@ vault: after every restart it holds no keys until you unseal it with a quorum of
 | **14 item types** | Login, API key, secret, SSH key, PGP key, certificate, database, server, crypto wallet, card, identity, Wi-Fi, secure note and recovery codes, plus custom fields. |
 | **Built for developers** | TOTP codes, expiry reminders for keys and certificates, `.env` export, version and password history, and encrypted attachments up to 100 MB. |
 | **Workspaces** | Personal and shared workspaces with signed membership, safety numbers to verify people, roles, and key rotation when someone is removed. |
-| **Passkey unlock** | Unlock with a YubiKey, Windows Hello, Touch ID or a phone. The passkey's PRF secret wraps your account key, so the server checks who you are but still cannot open the vault. |
+| **Passkey unlock** | Unlock the web vault and the extension with a YubiKey, Windows Hello, Touch ID or a phone. The passkey's PRF secret wraps your account key, so the server checks who you are but still cannot open the vault. |
 | **Vault health** | Weak, reused, old and breached passwords (Have I Been Pwned, k-anonymity through your server), weak SSH keys (DSA, short RSA, no passphrase) and anything expiring. Warnings can be dismissed and come back when the secret changes. |
 | **Activity and alerts** | A hash-chained activity log of sign-ins, new devices, unseals, passkeys and backups, with alerts to your phone through ntfy or any webhook. |
 | **Encrypted backups** | Scheduled backups of the database and attachments, sealed with the server key so only your unseal shares open them, each read back after writing as a restore test. |

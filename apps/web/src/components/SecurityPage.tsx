@@ -55,7 +55,7 @@ function Passkeys({ session }: { session: Session }) {
     <div className="space-y-4">
       <p className="max-w-2xl text-sm text-zinc-500">
         Unlock with a YubiKey, Windows Hello, Touch ID or a phone instead of typing your master password. The passkey's secret (WebAuthn PRF) unlocks your keys on
-        this device; the server only checks the signature and never sees that secret. Your master password keeps working, and you need it to add a passkey.
+        this device; the server only checks the signature and never sees that secret. The same passkey also unlocks the browser extension. Your master password keeps working, and you need it to add a passkey.
       </p>
       {!supported && <ErrorText error="Passkeys need a browser with WebAuthn and the vault on HTTPS." />}
       <ErrorText error={error} />

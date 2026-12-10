@@ -3,8 +3,10 @@ package api
 
 import (
 	"errors"
+	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -18,6 +20,8 @@ import (
 // passkey's PRF secret, which never reaches the server, opens the vault.
 
 const challengeTTL = 5 * time.Minute
+
+var extensionIDRE = regexp.MustCompile(`^[a-p]{32}$`)
 
 type pendingChallenge struct {
 	challenge []byte
@@ -68,6 +72,26 @@ func takeChallenge(id, kind string) *pendingChallenge {
 // for its own domain, so another site's origin never matches a stored passkey.
 func (s *Server) relyingParty(r *http.Request) (rpID, origin string, ok bool) {
 	o := r.Header.Get("Origin")
+	// The browser extension: Chrome lets an extension use the passkeys of a
+	// site it has host access to (the server's domain), so it asserts the same
+	// rpId as the web vault, from its own chrome-extension:// origin.
+	if id, ok := strings.CutPrefix(o, "chrome-extension://"); ok {
+		if !extensionIDRE.MatchString(id) {
+			return "", "", false
+		}
+		host := s.cfg.PublicName
+		if host == "" {
+			if h, _, err := net.SplitHostPort(r.Host); err == nil {
+				host = h
+			} else {
+				host = r.Host
+			}
+		}
+		if host == "" {
+			return "", "", false
+		}
+		return host, o, true
+	}
 	u, err := url.Parse(o)
 	if o == "" || err != nil || u.Hostname() == "" {
 		return "", "", false

@@ -8,7 +8,8 @@
     "build": "tsc -p tsconfig.json --noEmit && node scripts/make-icons.mjs && vite build && vite build -c vite.content.config.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "dev": "vite build --watch",
-    "test:e2e": "tsx test/e2e.mts"
+    "test:e2e": "tsx test/e2e.mts",
+    "test:passkey": "tsx test/passkey.mts"
   },
   "dependencies": {
     "@xvault/crypto": "workspace:*",
