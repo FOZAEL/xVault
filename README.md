@@ -54,6 +54,7 @@ vault: after every restart it holds no keys until you unseal it with a quorum of
 | **Vault health** | Weak, reused, old and breached passwords (Have I Been Pwned, k-anonymity through your server), weak SSH keys (DSA, short RSA, no passphrase) and anything expiring. Warnings can be dismissed and come back when the secret changes. |
 | **Activity and alerts** | A hash-chained activity log of sign-ins, new devices, unseals, passkeys and backups, with alerts to your phone through ntfy or any webhook. |
 | **Encrypted backups** | Scheduled backups of the database and attachments, sealed with the server key so only your unseal shares open them, each read back after writing as a restore test. |
+| **Send** | Share text or a file (up to 100 MB) through an encrypted link with someone who has no account. Set when it is deleted (up to 31 days), a view limit and a password. The key is in the link, after the `#`, so the server never sees it. |
 | **Organize** | Tags, archive, vault-only items, and sorting by name, last used, recently changed or recently added. |
 | **Chrome extension** | Unlock, search, copy, TOTP, in-page fill for the page's own site, save and update prompts, and auto-lock. |
 | **Easy to host** | One Docker Compose file for Dokploy, plain Docker or Caddy. A read-only, distroless API behind nginx with a strict CSP. |

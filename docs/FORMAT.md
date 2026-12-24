@@ -55,6 +55,24 @@ draft-connolly-cfrg-xwing-kem (ML-KEM-768 + X25519); the TypeScript side uses
 Public keys are self-signed: hybrid signature (ML-DSA-65 ‖ Ed25519, both must
 verify) over `"xvault/v1/pubkeys|" + user_id ‖ xwing_pk ‖ sign_pk`.
 
+## Sends
+
+Text or a file shared by link, `<origin>/#/send/<id>/<secret>`. The secret is
+random 32 B (base64url) in the URL fragment, which browsers never send.
+
+| Value | Derivation |
+|-------|------------|
+| Password salt | HKDF(secret, `xvault/v1/send-salt`) |
+| Master | secret, or with a password: secret ‖ Argon2id(NFKC(password), salt, m=64 MiB, t=3, p=4) |
+| Content key | HKDF(master, `xvault/v1/send-content`); seals the content JSON (`send`, `send:<id>`) |
+| Access key | HKDF(master, `xvault/v1/send-access`); the recipient shows it to the server, which stores SHA-256 of it |
+| Sender's copy | JSON {name, secret, note} sealed by the Account Key (`ak`, `send-owner:<user>:<id>`) |
+
+A file uses the attachment format with its own random key, kept inside the
+content JSON. The server counts a view only after the access key matches, erases
+the content on the last allowed view, and deletes the rest when it expires.
+Sends are never put in backups.
+
 ## Server keys (seal)
 
 - Unseal key: 32 B, never stored, split with Shamir over GF(2⁸) into shares

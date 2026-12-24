@@ -71,6 +71,7 @@ export type PageRequest =
   | { type: "openUnlock" }
   | { type: "openAndFill"; id: string }
   | { type: "addItem"; item: import("@xvault/crypto").Item; workspaceId?: string }
+  | { type: "createSend"; text: string; name: string; hidden: boolean; hours: number; maxViews: number | null; password: string }
   | { type: "scheduleClipboardClear"; id?: string };
 
 export type ContentRequest =

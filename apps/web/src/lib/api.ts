@@ -37,6 +37,20 @@ export interface AuditEvent {
   email?: string;
 }
 
+export interface SendInfo {
+  id: string;
+  kind: "text" | "file";
+  has_password: boolean;
+  owner_data: string;
+  file_size: number | null;
+  max_views: number | null;
+  views: number;
+  disabled: boolean;
+  created_at: string;
+  expires_at: string;
+  last_viewed_at: string | null;
+}
+
 export interface PasskeyInfo {
   id: string;
   name: string;
@@ -120,6 +134,23 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
     throw new ApiError(res.status, data.code ?? "error", data.error ?? `Request failed (${res.status})`, data);
   }
   return data as T;
+}
+
+/** Requests from someone who only has a send link: no session and no device id. */
+async function anonymous(method: string, path: string, body?: unknown): Promise<Response> {
+  const res = await fetch(path, {
+    method,
+    headers: body === undefined ? {} : { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    credentials: "omit",
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    const d = await res.json().catch(() => ({}));
+    const msg: string = d.error ?? `Request failed (${res.status})`;
+    throw new ApiError(res.status, d.code ?? "error", msg.charAt(0).toUpperCase() + msg.slice(1) + ".");
+  }
+  return res;
 }
 
 export const api = {
@@ -212,5 +243,25 @@ export const api = {
     }
     return res.blob();
   },
+  sends: () => req<{ sends: SendInfo[] }>("GET", "/api/sends"),
+  createSend: (b: { id: string; kind: "text" | "file"; access_key: string; has_password: boolean; data: string; owner_data: string; max_views: number | null; expires_at: string }) =>
+    req<SendInfo>("POST", "/api/sends", b),
+  updateSend: (id: string, disabled: boolean) => req<SendInfo>("PUT", `/api/sends/${id}`, { disabled }),
+  deleteSend: (id: string) => req<void>("DELETE", `/api/sends/${id}`),
+  uploadSendFile: async (id: string, blob: Uint8Array): Promise<SendInfo> => {
+    const res = await fetch(`/api/sends/${id}/file`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/octet-stream", ...authHeaders() },
+      body: blob as BodyInit,
+      credentials: "omit",
+    });
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) throw new ApiError(res.status, d.code ?? "error", d.error ?? `Upload failed (${res.status})`);
+    return d as SendInfo;
+  },
+  sendInfo: async (id: string) => (await anonymous("GET", `/api/sends/${id}/info`)).json() as Promise<{ kind: "text" | "file"; has_password: boolean }>,
+  openSend: async (id: string, access_key: string) =>
+    (await anonymous("POST", `/api/sends/${id}/open`, { access_key })).json() as Promise<{ data: string; expires_at: string; views_left: number | null }>,
+  downloadSendFile: async (id: string, access_key: string) => new Uint8Array(await (await anonymous("POST", `/api/sends/${id}/download`, { access_key })).arrayBuffer()),
   restoreItem: (id: string) => req<ItemRecord>("POST", `/api/items/${id}/restore`),
 };

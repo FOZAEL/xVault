@@ -107,6 +107,7 @@ func (s *Server) routes() {
 	m.HandleFunc("PUT /api/attachments/{id}", s.unsealed(s.auth(false, s.uploadAttachment)))
 	m.HandleFunc("GET /api/attachments/{id}", s.unsealed(s.auth(false, s.downloadAttachment)))
 	m.HandleFunc("DELETE /api/attachments/{id}", s.unsealed(s.auth(false, s.deleteAttachment)))
+	s.sendRoutes()
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -117,7 +118,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.Set("X-Frame-Options", "DENY")
 	h.Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
 	limit := int64(4 << 20)
-	if r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, "/api/attachments/") {
+	if r.Method == http.MethodPut && (strings.HasPrefix(r.URL.Path, "/api/attachments/") || sendFileRE.MatchString(r.URL.Path)) {
 		limit = maxAttachmentEnc + 1
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, limit)

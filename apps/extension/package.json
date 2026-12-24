@@ -9,7 +9,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "dev": "vite build --watch",
     "test:e2e": "tsx test/e2e.mts",
-    "test:passkey": "tsx test/passkey.mts"
+    "test:passkey": "tsx test/passkey.mts",
+    "test:send": "tsx test/send.mts"
   },
   "dependencies": {
     "@xvault/crypto": "workspace:*",

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { Archive, ArchiveRestore, ArrowLeft, Check, Trash2, ChevronsUpDown, ExternalLink, Fingerprint, KeyRound, Layers, Lock, Plus, RefreshCw, Search, Settings, Star, User, Users, Wand2 } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowLeft, Check, Trash2, ChevronsUpDown, ExternalLink, Fingerprint, KeyRound, Layers, Lock, Plus, RefreshCw, Search, Send, Settings, Star, User, Users, Wand2 } from "lucide-react";
 import { PASSKEY_PRF_SALT, TEMPLATES, fromB64url, toB64url, generatePassphrase, generatePassword, templateFor, type Item } from "@xvault/crypto";
 import { iconFor } from "../shared/icons";
 import { send, type ItemSummary, type Status, type WorkspaceSummary } from "../shared/messages";
@@ -13,7 +13,7 @@ import "../shared/styles.css";
 type ListData = { all: ItemSummary[]; suggested: string[]; site: string | null; workspaces: WorkspaceSummary[] };
 const ALL = "all";
 
-type View = { name: "list" } | { name: "item"; id: string } | { name: "add" } | { name: "generator" };
+type View = { name: "list" } | { name: "item"; id: string } | { name: "add" } | { name: "generator" } | { name: "send" };
 
 function Popup() {
   const [status, setStatus] = useState<Status | null>(null);
@@ -194,6 +194,7 @@ function Vault({ status, onLock }: { status: Status; onLock: () => void }) {
 
   if (view.name === "item") return <ItemDetail id={view.id} canFill={!!data?.suggested.includes(view.id)} onBack={() => setView({ name: "list" })} />;
   if (view.name === "add") return <AddItem tab={tab} workspaces={data?.workspaces ?? []} defaultWs={wsFilter} onBack={() => { setView({ name: "list" }); load(tab?.url); }} />;
+  if (view.name === "send") return <SendView onBack={() => setView({ name: "list" })} />;
   if (view.name === "generator") return <GeneratorView onBack={() => setView({ name: "list" })} />;
 
   return (
@@ -203,6 +204,7 @@ function Vault({ status, onLock }: { status: Status; onLock: () => void }) {
           <Logo />
           <div className="ml-auto flex items-center">
             <IconBtn title="Generator" onClick={() => setView({ name: "generator" })}><Wand2 className="size-4" /></IconBtn>
+            <IconBtn title="Send text by link" onClick={() => setView({ name: "send" })}><Send className="size-4" /></IconBtn>
             <IconBtn title="Add item" onClick={() => setView({ name: "add" })}><Plus className="size-4" /></IconBtn>
             <IconBtn title="Sync" onClick={async () => { await send({ type: "sync" }).catch(() => {}); load(tab?.url); }}><RefreshCw className="size-4" /></IconBtn>
             <IconBtn title="Open web vault" onClick={() => chrome.tabs.create({ url: status.serverUrl! })}><ExternalLink className="size-4" /></IconBtn>
@@ -666,6 +668,78 @@ function GeneratorView({ onBack }: { onBack: () => void }) {
           <Button className="flex-1" onClick={() => copySecret(value)}>Copy</Button>
         </div>
       </div>
+    </Shell>
+  );
+}
+
+const SEND_LIFETIMES = [
+  { label: "1 hour", hours: 1 },
+  { label: "1 day", hours: 24 },
+  { label: "7 days", hours: 168 },
+  { label: "31 days", hours: 744 },
+];
+
+/** Share text with someone who has no account. Files are sent from the web vault. */
+function SendView({ onBack }: { onBack: () => void }) {
+  const [text, setText] = useState("");
+  const [name, setName] = useState("");
+  const [hidden, setHidden] = useState(false);
+  const [hours, setHours] = useState(168);
+  const [once, setOnce] = useState(false);
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [link, setLink] = useState("");
+  const [copied, setCopied] = useState(false);
+
+  if (link)
+    return (
+      <Shell header={<BackHeader onBack={onBack} title="Your link is ready" />}>
+        <div className="space-y-4 p-4">
+          <p className="text-sm text-zinc-500">Anyone with this whole link can open it{password ? " once they also enter the password. Send the password another way" : ""}.</p>
+          <div className="break-all rounded-xl border border-zinc-200 bg-zinc-50 p-3 font-mono text-xs dark:border-zinc-800 dark:bg-zinc-900" data-testid="send-link">{link}</div>
+          <Button className="w-full" onClick={async () => { await navigator.clipboard.writeText(link); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>
+            {copied ? <><Check className="size-4" /> Copied</> : "Copy link"}
+          </Button>
+        </div>
+      </Shell>
+    );
+  return (
+    <Shell header={<BackHeader onBack={onBack} title="Send text by link" />}>
+      <form className="space-y-3 p-4"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          setBusy(true);
+          setError("");
+          try {
+            const r = await send<{ link: string }>({ type: "createSend", text, name, hidden, hours, maxViews: once ? 1 : null, password });
+            setLink(r.link);
+          } catch (err) {
+            setError(err instanceof Error ? err.message : String(err));
+          } finally {
+            setBusy(false);
+          }
+        }}>
+        <Field label="Text">
+          <textarea autoFocus required rows={4} maxLength={100000} value={text} onChange={(e) => setText(e.target.value)}
+            className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 font-mono text-sm outline-none focus:border-zinc-400 dark:border-zinc-800 dark:bg-zinc-900 dark:focus:border-zinc-600" />
+        </Field>
+        <Field label="Name (optional, they see it)"><Input value={name} maxLength={200} onChange={(e) => setName(e.target.value)} /></Field>
+        <div className="space-y-1">
+        <span className="text-xs font-medium text-zinc-600 dark:text-zinc-400">Delete after</span>
+        <div className="grid grid-cols-4 gap-1 rounded-lg bg-zinc-100 p-1 text-xs dark:bg-zinc-900" role="group" aria-label="Delete after">
+          {SEND_LIFETIMES.map((l) => (
+            <button key={l.hours} type="button" aria-pressed={hours === l.hours} onClick={() => setHours(l.hours)}
+              className={cx("rounded-md py-1.5", hours === l.hours ? "bg-white shadow-sm dark:bg-zinc-800" : "text-zinc-500")}>{l.label}</button>
+          ))}
+        </div>
+        </div>
+        <Field label="Password (optional)"><PasswordInput autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} /></Field>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={once} onChange={(e) => setOnce(e.target.checked)} className="accent-emerald-600" /> Can be opened only once</label>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={hidden} onChange={(e) => setHidden(e.target.checked)} className="accent-emerald-600" /> Keep the text covered at first</label>
+        <ErrorText>{error}</ErrorText>
+        <Button type="submit" className="w-full" loading={busy}>Create link</Button>
+      </form>
     </Shell>
   );
 }

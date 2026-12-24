@@ -38,6 +38,8 @@ const (
 	evAlertTest       = "alert_test"
 	evRestored        = "backup_restored"
 	evRestoreFailed   = "backup_restore_failed"
+	evSendCreated     = "send_created"
+	evSendOpened      = "send_opened"
 )
 
 // DefaultAlertEvents raise an alert unless XVAULT_ALERT_EVENTS says otherwise.
@@ -65,6 +67,8 @@ var eventText = map[string]string{
 	evAlertTest:       "Test alert",
 	evRestored:        "Backup restored",
 	evRestoreFailed:   "Backup restore failed",
+	evSendCreated:     "Send link created",
+	evSendOpened:      "Send link opened",
 }
 
 var deviceIDRE = regexp.MustCompile(`^[A-Za-z0-9_-]{16,64}$`)

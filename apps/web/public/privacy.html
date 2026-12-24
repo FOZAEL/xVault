@@ -11,7 +11,7 @@
 <main>
   <header><img src="/favicon.svg" alt="" /><span>xVault</span></header>
   <h1>Privacy policy</h1>
-  <p class="updated">For the xVault web vault and the xVault browser extension. Last updated 10 December 2026.</p>
+  <p class="updated">For the xVault web vault and the xVault browser extension. Last updated 24 December 2026.</p>
 
   <div class="card">
     <p><strong>In short:</strong> xVault is a password manager you host yourself. The extension talks only to the xVault server whose address you enter. Your vault is encrypted on your device before it is sent, so not even that server can read it. The extension's publisher receives no data at all: no analytics, no telemetry, no ads, no tracking.</p>
@@ -34,6 +34,9 @@
       <tr><td>Unlocked keys and the session</td><td>This browser's memory (<code>chrome.storage.session</code>), cleared on lock and when the browser closes</td><td>So the extension stays unlocked until it auto-locks.</td></tr>
     </tbody>
   </table>
+
+  <h2>Send links</h2>
+  <p>When you share text or a file with Send, it is encrypted on your device and stored on your xVault server until the time you chose, at most 31 days. The key is in the part of the link that browsers do not send to servers. Anyone who has the whole link, and the password if you set one, can open it. The server's activity log records the time, IP address and browser of each opening so the sender can see it. Your email address is shown to the recipient only if you turn that on.</p>
 
   <h2>Breach checks</h2>
   <p>When you ask the web vault to check for breached passwords, your xVault server asks <a href="https://haveibeenpwned.com/Passwords">Have I Been Pwned</a> for hashes that share the first 5 characters of each password's SHA-1 hash. The password and its full hash never leave your device.</p>

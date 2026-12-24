@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlarmClock, Archive, FileUp, ShieldAlert, ShieldCheck, Tag, KeyRound, Layers, Lock, Plus, Search, Settings2, ShieldOff, Star, Trash2, UserCog } from "lucide-react";
+import { AlarmClock, Archive, FileUp, ShieldAlert, ShieldCheck, Tag, KeyRound, Layers, Lock, Plus, Search, Send, Settings2, ShieldOff, Star, Trash2, UserCog } from "lucide-react";
 import {
   TEMPLATES, decryptItem, encryptItem, uuidv7, expiryState, searchText, templateFor, randomBytes, toB64url, fromB64url,
   encryptAttachment, decryptAttachment, MAX_ATTACHMENT, wipe, refreshWorkspaces, auditVault, visibleIssues, secretTag,
@@ -16,6 +16,7 @@ import { ItemIcon, ItemView, ExpiryBadge, type Row } from "../components/ItemVie
 import { HistoryModal, PasswordModal, RepromptModal, SealModal, TypePicker } from "../components/VaultModals";
 import { Button, CopiedContext, ErrorText, Input, Logo, Spinner, cx, errMsg } from "../components/ui";
 import { ImportModal } from "../components/ImportModal";
+import { SendsPage } from "../components/Sends";
 import { SecurityPage } from "../components/SecurityPage";
 import { SORTS, SortMenu, type Sort } from "../components/SortMenu";
 import { HEALTH_LABEL, HEALTH_ORDER, HealthSummary, ItemHealth, checkBreaches } from "../components/Health";
@@ -38,7 +39,7 @@ export function VaultScreen({ session, onLock, onSealed }: { session: Session; o
   const [rows, setRows] = useState<Row[] | null>(null);
   const [filter, setFilter] = useState<Filter>({ kind: "all" });
   const [query, setQuery] = useState("");
-  const [page, setPage] = useState<"vault" | "security">("vault");
+  const [page, setPage] = useState<"vault" | "security" | "sends">("vault");
   const [sort, setSortState] = useState<Sort>(() => (SORTS.some((x) => x.id === localStorage.getItem(SORT_KEY)) ? (localStorage.getItem(SORT_KEY) as Sort) : "name"));
   const setSort = (s: Sort) => {
     setSortState(s);
@@ -283,6 +284,9 @@ export function VaultScreen({ session, onLock, onSealed }: { session: Session; o
         </nav>
         <div className="mt-auto space-y-0.5 border-t border-zinc-200 pt-3 dark:border-zinc-800">
           <div className="truncate px-2 pb-2 text-xs text-zinc-500">{session.account.email}</div>
+          <Button variant="ghost" size="sm" className={cx("w-full justify-start", page === "sends" && "bg-zinc-100 dark:bg-zinc-800")} onClick={() => setPage(page === "sends" ? "vault" : "sends")}>
+            <Send className="size-4" /> Send
+          </Button>
           <Button variant="ghost" size="sm" className="w-full justify-start" onClick={() => setModal("import")}>
             <FileUp className="size-4" /> Import passwords
           </Button>
@@ -303,7 +307,7 @@ export function VaultScreen({ session, onLock, onSealed }: { session: Session; o
         </div>
       </aside>
 
-      {page === "security" ? <SecurityPage session={session} onBack={() => setPage("vault")} /> : <>
+      {page === "security" ? <SecurityPage session={session} onBack={() => setPage("vault")} /> : page === "sends" ? <SendsPage session={session} onBack={() => setPage("vault")} /> : <>
       <section className="flex w-80 shrink-0 flex-col border-r border-zinc-200 dark:border-zinc-800">
         <div className="flex gap-2 p-3">
           <div className="relative flex-1">

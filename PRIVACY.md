@@ -1,6 +1,6 @@
 # Privacy Policy
 
-*For the xVault web vault and the xVault browser extension. Last updated 10 December 2026.*
+*For the xVault web vault and the xVault browser extension. Last updated 24 December 2026.*
 
 > **In short:** xVault is a password manager you host yourself. The extension talks only to the xVault server whose address you enter. Your vault is encrypted on your device before it is sent, so not even that server can read it. The extension's publisher receives no data at all: no analytics, no telemetry, no ads, no tracking.
 
@@ -20,6 +20,10 @@ Each xVault server is run by whoever installs it: you, your company, or someone 
 | A random device ID, your browser and system name, and your IP address | Your xVault server | So the server's activity log can show sign-ins and warn you about new devices. |
 | Settings (server address, auto-lock time, "never on this site" choices as hashes) | This browser (`chrome.storage.local`) | To remember your preferences. |
 | Unlocked keys and the session | This browser's memory (`chrome.storage.session`), cleared on lock and when the browser closes | So the extension stays unlocked until it auto-locks. |
+
+## Send links
+
+When you share text or a file with Send, it is encrypted on your device and stored on your xVault server until the time you chose, at most 31 days. The key is in the part of the link that browsers do not send to servers. Anyone who has the whole link, and the password if you set one, can open it. The server's activity log records the time, IP address and browser of each opening so the sender can see it. Your email address is shown to the recipient only if you turn that on.
 
 ## Breach checks
 

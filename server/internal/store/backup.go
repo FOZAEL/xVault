@@ -10,7 +10,8 @@ import (
 
 // BackupTables are copied into a backup, parents before children. Sessions
 // are left out on purpose (a restore signs everyone out); the seal config
-// travels in the backup header.
+// travels in the backup header. Sends are left out too: a backup must not keep
+// content that its sender was told is deleted.
 var BackupTables = []string{
 	"users", "workspaces", "workspace_members", "items", "item_versions", "attachments",
 	"devices", "audit_events", "webauthn_credentials",

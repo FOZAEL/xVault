@@ -6,7 +6,7 @@
 // to chrome.storage.local.
 import {
   deriveLogin, unlockWithWrapKey, decryptItem, encryptItem, lockAccount, uuidv7, refreshWorkspaces, totpNow, parseTotp,
-  fromB64url, toB64url, templateFor, wipe, TEMPLATE_BY_TYPE, unlockWithPasskey,
+  fromB64url, toB64url, templateFor, wipe, TEMPLATE_BY_TYPE, unlockWithPasskey, newSendId, sealSend, sendLink,
   type AccountBundle, type Item, type ItemRecord, type KdfParams, type UnlockedAccount,
 } from "@xvault/crypto";
 import { siteOf, urlMatches } from "./shared/match";
@@ -322,6 +322,23 @@ async function startSession(token: string, bundle: AccountBundle, account: Unloc
   for (const tabId of panelTabs.keys()) maybeShowPanel(tabId);
 }
 
+// --- sends ---------------------------------------------------------------------
+
+/** Encrypts text here and returns a link that opens it. The server never gets the link's key. */
+async function createTextSend(msg: Extract<PageRequest, { type: "createSend" }>): Promise<{ link: string }> {
+  if (!session) throw new Error("locked");
+  const { serverUrl } = await settings();
+  const id = newSendId();
+  const name = msg.name.trim();
+  const s = await sealSend(session.account, id, { v: 1, name: name || undefined, text: msg.text, hidden: msg.hidden || undefined }, { name: name || "Text", password: msg.password || undefined });
+  await api("POST", "/api/sends", {
+    id, kind: "text", access_key: s.access_key, has_password: !!msg.password, data: s.data, owner_data: s.owner_data,
+    max_views: msg.maxViews, expires_at: new Date(Date.now() + msg.hours * 3_600_000).toISOString(),
+  });
+  await touch();
+  return { link: sendLink(serverUrl!, id, s.secret) };
+}
+
 // --- filling -------------------------------------------------------------------
 
 async function fillTab(tabId: number, frameId: number, frameUrl: string, topUrl: string, rec: ItemRecord) {
@@ -398,6 +415,8 @@ async function handlePage(msg: PageRequest, sender: chrome.runtime.MessageSender
     case "unlock":
       await unlock(msg.email, msg.password);
       return null;
+    case "createSend":
+      return createTextSend(msg);
     case "passkeyBegin":
       return api("POST", "/api/passkeys/login/begin", {});
     case "passkeyUnlock":

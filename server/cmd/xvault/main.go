@@ -162,6 +162,7 @@ func runServer() error {
 		BackupKeep:     envInt("XVAULT_BACKUP_KEEP", 14),
 	}, st, sm, log)
 	go apiSrv.BackupLoop(ctx)
+	go apiSrv.SendPurgeLoop(ctx)
 	srv := &http.Server{
 		Addr:              listen,
 		Handler:           apiSrv,

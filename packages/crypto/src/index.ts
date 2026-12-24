@@ -15,3 +15,4 @@ export * from "./workspaces.js";
 export * from "./importers.js";
 export * from "./health.js";
 export * from "./passkey.js";
+export * from "./send.js";
