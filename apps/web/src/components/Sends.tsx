@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { useEffect, useState } from "react";
-import { ArrowLeft, Check, Eye, FileText, Hourglass, Link2, Lock, Paperclip, Pause, Play, Plus, Send as SendIcon, Trash2 } from "lucide-react";
+import { ArrowLeft, Check, Eye, FileText, Hourglass, Link2, Lock, Paperclip, Plus, Send as SendIcon, Trash2 } from "lucide-react";
 import {
   MAX_ATTACHMENT, MAX_SEND_TEXT, encryptAttachment, newSendId, openSendOwnerData, randomBytes, sealSend, sendLink, toB64url, wipe,
   type SendContent, type SendOwnerData,
@@ -10,7 +10,7 @@ import { formatSize } from "../lib/format";
 import type { Session } from "../lib/session";
 import { Modal } from "./Modal";
 import { SlideToConfirm } from "./SlideToConfirm";
-import { Badge, Button, ErrorText, Field, Input, PasswordInput, Spinner, Textarea, cx, errMsg } from "./ui";
+import { Badge, Button, ErrorText, Field, Input, PasswordInput, Spinner, Switch, SwitchRow, Textarea, cx, errMsg } from "./ui";
 
 interface Row {
   rec: SendInfo;
@@ -116,17 +116,15 @@ export function SendsPage({ session, onBack }: { session: Session; onBack: () =>
                   </div>
                   {own && !pending && !usedUp(rec) && !rec.disabled && <CopyLink link={sendLink(location.origin, rec.id, own.secret)} />}
                   {!pending && !usedUp(rec) && (
-                    <Button variant="ghost" size="sm" className="w-9 px-0" title={rec.disabled ? "Turn the link back on" : "Pause the link"} aria-label={rec.disabled ? "Turn the link back on" : "Pause the link"}
-                      onClick={async () => {
+                    <Switch className="mx-1" checked={!rec.disabled} title={rec.disabled ? "Turn the link on" : "Pause the link"} aria-label="Link is on"
+                      onChange={async () => {
                         try {
                           const next = open(await api.updateSend(rec.id, !rec.disabled));
                           setRows((rs) => rs?.map((x) => (x.rec.id === rec.id ? next : x)) ?? rs);
                         } catch (e) {
                           setError(errMsg(e));
                         }
-                      }}>
-                      {rec.disabled ? <Play className="size-4" /> : <Pause className="size-4" />}
-                    </Button>
+                      }} />
                   )}
                   <Button variant="ghost" size="sm" className="w-9 px-0" title="Delete" aria-label="Delete send" onClick={() => setDeleting(row)}><Trash2 className="size-4" /></Button>
                 </li>
@@ -157,14 +155,6 @@ export function SendsPage({ session, onBack }: { session: Session; onBack: () =>
 const pill = (on: boolean) =>
   cx("rounded-lg border px-3 py-1.5 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-emerald-500",
     on ? "border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-900" : "border-zinc-200 text-zinc-600 hover:bg-zinc-50 dark:border-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-800");
-
-function Tick({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
-  return (
-    <label className="flex items-center gap-2.5 text-sm text-zinc-700 dark:text-zinc-300">
-      <input type="checkbox" className="size-4 accent-emerald-600" checked={checked} onChange={(e) => onChange(e.target.checked)} /> {label}
-    </label>
-  );
-}
 
 function NewSend({ session, onClose, onCreated }: { session: Session; onClose: () => void; onCreated: (rec: SendInfo) => void }) {
   const [kind, setKind] = useState<"text" | "file">("text");
@@ -256,7 +246,7 @@ function NewSend({ session, onClose, onCreated }: { session: Session; onClose: (
         {kind === "text" ? (
           <>
             <Field label="Text"><Textarea rows={4} autoFocus maxLength={MAX_SEND_TEXT} value={text} onChange={(e) => setText(e.target.value)} className="font-mono" /></Field>
-            <Tick label="Keep the text covered until they choose to show it" checked={hidden} onChange={setHidden} />
+            <SwitchRow label="Keep the text covered until they choose to show it" checked={hidden} onChange={setHidden} />
           </>
         ) : (
           <Field label="File" hint="Up to 100 MB. The file and its name are encrypted before they leave this device.">
@@ -279,7 +269,7 @@ function NewSend({ session, onClose, onCreated }: { session: Session; onClose: (
         </Field>
         <Field label="Password (optional)" hint="Send it separately from the link."><PasswordInput autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} /></Field>
         <Field label="Private note (optional)" hint="Only you see this."><Input value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} /></Field>
-        <Tick label="Show them my email address" checked={showEmail} onChange={setShowEmail} />
+        <SwitchRow label="Show them my email address" checked={showEmail} onChange={setShowEmail} />
         <ErrorText error={error} />
         <div className="sticky bottom-0 -mx-6 flex justify-end gap-2 border-t border-zinc-200 bg-white px-6 pt-3 dark:border-zinc-800 dark:bg-zinc-900">
           <Button type="button" variant="ghost" onClick={onClose} disabled={!!busy}>Cancel</Button>

@@ -152,3 +152,35 @@ export function Favicon({ name }: { name: string }) {
     </span>
   );
 }
+
+/** An on/off switch. It is a real checkbox underneath, so labels, forms, Space and screen readers all work. */
+export function Switch({ className, ...rest }: Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "role">) {
+  return (
+    <input
+      type="checkbox"
+      role="switch"
+      className={cx(
+        "relative inline-block h-5 w-9 shrink-0 cursor-pointer appearance-none rounded-full bg-zinc-400 transition-colors duration-200 dark:bg-zinc-600",
+        "before:absolute before:left-0.5 before:top-0.5 before:size-4 before:rounded-full before:bg-white before:shadow-sm before:transition-transform before:duration-200 before:content-['']",
+        "checked:bg-emerald-600 checked:before:translate-x-4 dark:checked:bg-emerald-600",
+        "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500",
+        "disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transition-none motion-reduce:before:transition-none",
+        className,
+      )}
+      {...rest}
+    />
+  );
+}
+
+/** A setting with its switch on the right; the whole row toggles it. */
+export function SwitchRow({ label, hint, checked, onChange, className }: { label: ReactNode; hint?: ReactNode; checked: boolean; onChange: (v: boolean) => void; className?: string }) {
+  return (
+    <label className={cx("flex cursor-pointer items-center justify-between gap-4 text-sm", className)}>
+      <span className="min-w-0">
+        <span className="block font-medium text-zinc-700 dark:text-zinc-300">{label}</span>
+        {hint && <span className="mt-0.5 block text-xs text-zinc-500">{hint}</span>}
+      </span>
+      <Switch checked={checked} onChange={(e) => onChange(e.target.checked)} />
+    </label>
+  );
+}

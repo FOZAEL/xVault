@@ -5,7 +5,7 @@ import { Archive, ArchiveRestore, ArrowLeft, Check, Trash2, ChevronsUpDown, Exte
 import { PASSKEY_PRF_SALT, TEMPLATES, fromB64url, toB64url, generatePassphrase, generatePassword, templateFor, type Item } from "@xvault/crypto";
 import { iconFor } from "../shared/icons";
 import { send, type ItemSummary, type Status, type WorkspaceSummary } from "../shared/messages";
-import { Button, CopyButton, ErrorText, Favicon, Field, Input, ItemIdContext, Logo, PasswordInput, copySecret, cx } from "../shared/ui";
+import { Button, CopyButton, ErrorText, Favicon, Field, Input, ItemIdContext, Logo, PasswordInput, SwitchRow, copySecret, cx } from "../shared/ui";
 import { usePrivacyScreen } from "../shared/privacy";
 import { SlideToConfirm } from "../shared/SlideToConfirm";
 import "../shared/styles.css";
@@ -595,10 +595,7 @@ function AddItem({ tab, workspaces, defaultWs, onBack }: { tab: chrome.tabs.Tab 
             <WorkspacePicker workspaces={writable} value={wsId} onChange={setWsId} />
           </Field>
         )}
-        <label className="flex items-start gap-2 text-xs text-zinc-500">
-          <input type="checkbox" checked={vaultOnly} onChange={(e) => setVaultOnly(e.target.checked)} className="mt-0.5 accent-emerald-600" />
-          <span><span className="font-medium text-zinc-700 dark:text-zinc-300">Vault only.</span> Hide from this extension after saving; open it in the web vault.</span>
-        </label>
+        <SwitchRow label="Vault only" hint="Hide from this extension after saving; open it in the web vault." checked={vaultOnly} onChange={setVaultOnly} />
         <ErrorText>{error}</ErrorText>
         <Button type="submit" className="w-full" loading={busy}>Save to {writable.find((w) => w.id === wsId)?.name ?? "vault"}</Button>
       </form>
@@ -656,7 +653,7 @@ function GeneratorView({ onBack }: { onBack: () => void }) {
             <label className="block space-y-1 text-xs text-zinc-500">Length: {length}
               <input type="range" min={8} max={64} value={length} onChange={(e) => setLength(+e.target.value)} className="w-full accent-emerald-600" />
             </label>
-            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={symbols} onChange={(e) => setSymbols(e.target.checked)} className="accent-emerald-600" /> Symbols</label>
+            <SwitchRow label="Symbols" checked={symbols} onChange={setSymbols} />
           </>
         ) : (
           <label className="block space-y-1 text-xs text-zinc-500">Words: {words}
@@ -735,8 +732,8 @@ function SendView({ onBack }: { onBack: () => void }) {
         </div>
         </div>
         <Field label="Password (optional)"><PasswordInput autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} /></Field>
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={once} onChange={(e) => setOnce(e.target.checked)} className="accent-emerald-600" /> Can be opened only once</label>
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={hidden} onChange={(e) => setHidden(e.target.checked)} className="accent-emerald-600" /> Keep the text covered at first</label>
+        <SwitchRow label="Can be opened only once" checked={once} onChange={setOnce} />
+        <SwitchRow label="Keep the text covered at first" checked={hidden} onChange={setHidden} />
         <ErrorText>{error}</ErrorText>
         <Button type="submit" className="w-full" loading={busy}>Create link</Button>
       </form>

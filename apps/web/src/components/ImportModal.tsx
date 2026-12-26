@@ -9,7 +9,7 @@ import { api } from "../lib/api";
 import { Modal } from "./Modal";
 import { WorkspaceSwitcher } from "./Workspaces";
 import type { Row } from "./ItemView";
-import { Button, ErrorText, errMsg } from "./ui";
+import { Button, ErrorText, SwitchRow, errMsg } from "./ui";
 
 type Stage = { name: "pick" } | { name: "review"; text: string; fileName: string } | { name: "running"; done: number; total: number } | { name: "done"; added: number; skipped: number; failed: string[] };
 
@@ -147,10 +147,8 @@ export function ImportModal({ workspaces, defaultWs, rows, onImported, onClose }
                 {parsed.result.skipped > 0 && `. ${parsed.result.skipped} empty row${parsed.result.skipped === 1 ? "" : "s"} ignored`}
               </p>
               {plan.dupes > 0 && (
-                <label className="mt-2 flex items-center gap-2">
-                  <input type="checkbox" checked={skipDupes} onChange={(e) => setSkipDupes(e.target.checked)} className="accent-emerald-600" />
-                  Skip {plan.dupes} duplicate{plan.dupes === 1 ? "" : "s"} (same site, username and password)
-                </label>
+                <SwitchRow className="mt-2" checked={skipDupes} onChange={setSkipDupes}
+                  label={<>Skip {plan.dupes} duplicate{plan.dupes === 1 ? "" : "s"}</>} hint="Same site, username and password." />
               )}
               {parsed.result.warnings.map((w) => <p key={w} className="mt-1 text-xs text-amber-600">{w}</p>)}
             </div>

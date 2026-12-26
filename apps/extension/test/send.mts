@@ -109,14 +109,14 @@ try {
   step("a password is asked for and checked");
 
   // Pause, resume, delete.
-  await row("Locked note").getByRole("button", { name: "Pause the link" }).click();
+  await row("Locked note").getByRole("switch", { name: "Link is on" }).click();
   await row("Locked note").getByText("Paused").waitFor();
   {
     const { q, close } = await visit(locked);
     await q.getByText("This link is no longer available").waitFor();
     await close();
   }
-  await row("Locked note").getByRole("button", { name: "Turn the link back on" }).click();
+  await row("Locked note").getByRole("switch", { name: "Link is on" }).click();
   await row("Locked note").getByText("Active").waitFor();
   await row("Locked note").getByRole("button", { name: "Delete send" }).click();
   await dlg.getByRole("slider").press("End");

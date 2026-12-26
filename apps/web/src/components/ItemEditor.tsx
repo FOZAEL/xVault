@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { Plus, X } from "lucide-react";
 import { templateFor, type CustomField, type CustomFieldKind, type FieldDef, type Item } from "@xvault/crypto";
-import { Button, ErrorText, Field, Input, PasswordInput, Select, Textarea, errMsg } from "./ui";
+import { Button, ErrorText, Field, Input, PasswordInput, Select, SwitchRow, Textarea, errMsg } from "./ui";
 import { GeneratorButton } from "./Generator";
 import { TagInput } from "./TagInput";
 
@@ -139,13 +139,8 @@ export function ItemEditor({ initial, isNew, onSave, onCancel, allTags = [] }: {
       <Field label="Tags">
         <TagInput value={d.tags ?? []} onChange={(tags) => setD({ ...d, tags })} suggestions={allTags} />
       </Field>
-      <label className="flex items-start gap-3 rounded-lg border border-zinc-200 p-3 text-sm dark:border-zinc-800">
-        <input type="checkbox" className="mt-0.5 accent-emerald-600" checked={!!d.vault_only} onChange={(e) => setD({ ...d, vault_only: e.target.checked || undefined })} />
-        <span>
-          <span className="block font-medium">Vault only</span>
-          <span className="block text-zinc-500">Hide this item from the browser extension. It never shows, fills or appears in suggestions there; open it here in the web vault.</span>
-        </span>
-      </label>
+      <SwitchRow className="rounded-lg border border-zinc-200 p-3 dark:border-zinc-800" label="Vault only" checked={!!d.vault_only} onChange={(v) => setD({ ...d, vault_only: v || undefined })}
+        hint="Hide this item from the browser extension. It never shows, fills or appears in suggestions there; open it here in the web vault." />
       <ErrorText error={error} />
       <div className="flex justify-end gap-2">
         <Button type="button" variant="secondary" onClick={onCancel}>

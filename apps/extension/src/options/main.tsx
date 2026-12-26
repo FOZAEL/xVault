@@ -3,7 +3,7 @@ import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { CheckCircle2, ChevronRight } from "lucide-react";
 import { send, type Status } from "../shared/messages";
-import { Button, ErrorText, Field, Input, Logo } from "../shared/ui";
+import { Button, ErrorText, Field, Input, Logo, Switch } from "../shared/ui";
 import "../shared/styles.css";
 
 function Options() {
@@ -74,15 +74,15 @@ function Options() {
         </div>
       </div>
       <div className="space-y-3 rounded-2xl border border-zinc-200 p-6 dark:border-zinc-800">
-        <label className="flex items-start gap-3">
-          <input type="checkbox" checked={panel} className="mt-1 accent-emerald-600" onChange={async (e) => {
-            setPanel(e.target.checked);
-            await send({ type: "setPanelEnabled", enabled: e.target.checked });
-          }} />
+        <label className="flex cursor-pointer items-center justify-between gap-6">
           <span>
             <span className="block font-semibold">Login page panel</span>
             <span className="block text-sm text-zinc-500">On sites where you have a saved login, show a small panel at the top right with Fill, or Unlock when xVault is locked.</span>
           </span>
+          <Switch checked={panel} onChange={async (e) => {
+            setPanel(e.target.checked);
+            await send({ type: "setPanelEnabled", enabled: e.target.checked });
+          }} />
         </label>
         <Button variant="secondary" size="sm" onClick={async () => {
           await chrome.storage.local.remove(["panelNever", "saveNever"]);

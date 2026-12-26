@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { RefreshCw, Wand2 } from "lucide-react";
 import { generatePassphrase, generatePassword } from "@xvault/crypto";
-import { Button, cx } from "./ui";
+import { Button, Switch, cx } from "./ui";
 
 /** A small popover that generates a password or passphrase and hands it back. */
 export function GeneratorButton({ mode = "password", onPick }: { mode?: "password" | "passphrase"; onPick: (v: string) => void }) {
@@ -55,8 +55,9 @@ export function GeneratorButton({ mode = "password", onPick }: { mode?: "passwor
                 <input type="range" min={8} max={64} value={length} onChange={(e) => setLength(+e.target.value)} className="flex-1 accent-zinc-900 dark:accent-white" />
                 <span className="w-6 text-right tabular-nums">{length}</span>
               </label>
-              <label className="flex items-center gap-2">
-                <input type="checkbox" checked={symbols} onChange={(e) => setSymbols(e.target.checked)} className="accent-zinc-900" /> Symbols
+              <label className="flex cursor-pointer items-center gap-3">
+                <span className="w-16 text-zinc-500">Symbols</span>
+                <Switch checked={symbols} onChange={(e) => setSymbols(e.target.checked)} />
               </label>
             </div>
           ) : (
