@@ -75,7 +75,7 @@ export type PageRequest =
   | { type: "scheduleClipboardClear"; id?: string };
 
 export type ContentRequest =
-  | { type: "forms"; count: number; page: string }
+  | { type: "forms"; count: number; signIn: boolean; page: string }
   | { type: "openMenu" }
   | { type: "submitted"; username: string; password: string }
   | { type: "passwordStep" };

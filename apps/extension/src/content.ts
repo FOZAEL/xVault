@@ -86,8 +86,63 @@ import type { ContentCommand, ContentRequest } from "./shared/messages";
 
   /** Username-first step (email or username only, password on the next screen). */
   function usernameFirstField(): HTMLInputElement | null {
-    return [...scopeFor().querySelectorAll("input")].find((i) => textLike(i) && !isOtp(i) && !isSearch(i) && usable(i) &&
-      (/username|email|webauthn/.test(i.autocomplete) || /^(user(name)?|login|email|identifier|session\[username_or_email\])$/i.test(i.name || i.id))) ?? null;
+    return usernameCandidates()[0] ?? null;
+  }
+
+  function usernameCandidates(): HTMLInputElement[] {
+    return [...scopeFor().querySelectorAll("input")].filter((i): i is HTMLInputElement => textLike(i) && !isOtp(i) && !isSearch(i) && usable(i) &&
+      (/username|email|webauthn/.test(i.autocomplete) || /^(user(name)?|login|email|identifier|session\[username_or_email\])$/i.test(i.name || i.id)));
+  }
+
+  // --- is this really a sign-in page? --------------------------------------------
+  // The panel opens by itself, so it needs more than "there is an input": profile,
+  // settings, newsletter and sign-up forms have email and password fields too.
+
+  const SIGN_IN_TEXT = /(^|[^a-z])(log|sign)[-_ ]?(in|on)([^a-z]|$)/i;
+  const SIGN_IN_ID = /login|logon|sign[-_]?in|signon/i;
+  const OTHER_PAGE = /(^|\/)(settings?|preferences|profile|sign[-_]?up|register|registration|join)(\/|$)/i;
+
+  function signInUrl(): boolean {
+    return SIGN_IN_TEXT.test(location.pathname + location.hash) || /(^|\/)(auth|sso|oauth2?)(\/|$)/i.test(location.pathname) ||
+      /^(login|signin|auth|sso|accounts?|id)\./i.test(location.hostname);
+  }
+
+  /** The page offers to sign out, so the user is already signed in. */
+  function signedIn(): boolean {
+    for (const el of document.querySelectorAll<HTMLElement>("a, button, [role=menuitem], [role=button], form[action]")) {
+      const to = el instanceof HTMLAnchorElement ? el.href : el.getAttribute("action");
+      if (to && /(\/(log|sign)[-_]?(out|off)(\.\w+)?\/?|[?&]\w+=(logout|signout))([?&#]|$)/i.test(to)) return true;
+      const text = el instanceof HTMLFormElement ? "" : (el.textContent ?? "");
+      if (text.length < 40 && /^\s*(log|sign)[ -]?(out|off)\s*$/i.test(text)) return true;
+    }
+    return false;
+  }
+
+  const textFields = (root: ParentNode) => [...root.querySelectorAll("input")].filter((i) => textLike(i) && !isOtp(i) && !isSearch(i) && usable(i)).length;
+
+  function isSignInPassword(pw: HTMLInputElement): boolean {
+    if (isNewPassword(pw)) return false;
+    const group = pw.form ?? scopeFor(pw);
+    // Two password fields: a sign-up or change-password form. Many text fields: some other form.
+    return passwordFields(group).length === 1 && (textFields(group) <= 3 || signInUrl());
+  }
+
+  /** The username step of a sign-in, not just any email field. */
+  function isSignInStep(el: HTMLInputElement): boolean {
+    if (OTHER_PAGE.test(location.pathname)) return false;
+    const group = el.form ?? activeModal();
+    if (group && textFields(group) > 2) return false;
+    if (/username|webauthn/.test(el.autocomplete) || signInUrl()) return true;
+    if (!group) return false;
+    if (SIGN_IN_ID.test(`${group.id} ${group.getAttribute("name") ?? ""} ${group.getAttribute("action") ?? ""}`)) return true;
+    return [...group.querySelectorAll("button, input[type=submit], h1, h2, h3")].some((b) => SIGN_IN_TEXT.test(b instanceof HTMLInputElement ? b.value : (b.textContent ?? "").slice(0, 80)));
+  }
+
+  function isSignInPage(): boolean {
+    if (OTHER_PAGE.test(location.pathname)) return false;
+    const pws = passwordFields();
+    const found = pws.length ? pws.some(isSignInPassword) : usernameCandidates().some(isSignInStep);
+    return found && !signedIn();
   }
 
   /** A field xVault should decorate: a password field, or the username field of a login form. */
@@ -98,7 +153,7 @@ import type { ContentCommand, ContentRequest } from "./shared/messages";
     const pw = passwordFields(el.form ?? scopeFor(el))[0] ?? null;
     if (pw) return usernameFor(pw) === el;
     // Username-first flows (email page, then password page).
-    return usernameFirstField() === el;
+    return usernameCandidates().includes(el) && isSignInStep(el);
   }
 
   const isNewPassword = (el: HTMLInputElement) => el.autocomplete === "new-password";
@@ -306,13 +361,14 @@ import type { ContentCommand, ContentRequest } from "./shared/messages";
   });
 
   // Tell the background how many login forms are here (for the toolbar badge).
-  let reported = -1;
+  let reported = "";
   const report = () => {
     const pws = passwordFields();
     const n = pws.length || (usernameFirstField() ? 1 : 0);
-    if (n !== reported) {
-      reported = n;
-      send({ type: "forms", count: n, page: pageId });
+    const signIn = n > 0 && isSignInPage();
+    if (`${n} ${signIn}` !== reported) {
+      reported = `${n} ${signIn}`;
+      send({ type: "forms", count: n, signIn, page: pageId });
     }
     // Second step of a username-first login: a new, empty password field appeared.
     const fresh = pws.find((p) => !seenPw.has(p) && !p.value && !isNewPassword(p));

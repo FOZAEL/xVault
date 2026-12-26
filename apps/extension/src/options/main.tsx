@@ -77,7 +77,7 @@ function Options() {
         <label className="flex cursor-pointer items-center justify-between gap-6">
           <span>
             <span className="block font-semibold">Login page panel</span>
-            <span className="block text-sm text-zinc-500">On sites where you have a saved login, show a small panel at the top right with Fill, or Unlock when xVault is locked.</span>
+            <span className="block text-sm text-zinc-500">On sign-in pages of sites where you have a saved login, show a small panel at the top right with Fill, or Unlock when xVault is locked. Closing it hides it on that site until the browser restarts.</span>
           </span>
           <Switch checked={panel} onChange={async (e) => {
             setPanel(e.target.checked);
@@ -86,8 +86,9 @@ function Options() {
         </label>
         <Button variant="secondary" size="sm" onClick={async () => {
           await chrome.storage.local.remove(["panelNever", "saveNever"]);
-          setSaved("xVault will ask again on sites you chose Never for.");
-        }}>Ask again on sites I chose "Never" for</Button>
+          await chrome.storage.session.remove(["xv.panelSnoozed", "xv.saveSnoozed"]);
+          setSaved("xVault will ask again on every site.");
+        }}>Ask again on sites I closed or chose "Never" for</Button>
       </div>
       <BrowserManager />
       <p className="text-xs text-zinc-400">xVault is free software under the AGPL-3.0. Your vault is encrypted on this device before anything is sent to your server.</p>

@@ -35,7 +35,7 @@ let items: ItemRecord[] = [];
 let lastSync = 0;
 const menuFrames = new Map<number, { frameId: number; frameUrl: string }>();
 // Login-page panel state, per tab.
-const panelTabs = new Map<number, { frameId: number; frameUrl: string; site: string; topUrl: string; page?: string }>();
+const panelTabs = new Map<number, { frameId: number; frameUrl: string; site: string; topUrl: string; page?: string; signIn?: boolean }>();
 const panelClosed = new Map<number, string>(); // tab -> site the user closed the panel on
 // After a fill on a username-only step, the password is offered on the next step for 2 minutes.
 const lastFill = new Map<number, { itemId: string; site: string; until: number }>();
@@ -43,6 +43,7 @@ const lastFill = new Map<number, { itemId: string; site: string; until: number }
 const openFill = new Map<number, { itemId: string; until: number }>();
 const CLIPBOARD_CLEAR_SECONDS = 30;
 const SITES_KEY = "xv.sites";
+const PANEL_SNOOZE_KEY = "xv.panelSnoozed"; // sites where the user closed the panel, until the browser restarts
 const SAVE_SNOOZE_KEY = "xv.saveSnoozed"; // hashes of saved sites, memory-only (storage.session); kept across lock so a locked panel knows when to appear
 
 const pendingSaves = new Map<number, { site: string; url: string; username: string; password: string; existingId?: string; frameId: number }>();
@@ -128,11 +129,16 @@ function panelFor(tab: chrome.tabs.Tab | undefined) {
   return panelTabs.get(tab.id) ?? { frameId: 0, frameUrl: tab.url, site, topUrl: tab.url };
 }
 
+async function panelSnoozed(): Promise<string[]> {
+  return ((await chrome.storage.session.get(PANEL_SNOOZE_KEY))[PANEL_SNOOZE_KEY] as string[] | undefined) ?? [];
+}
+
 async function maybeShowPanel(tabId: number) {
   const pt = panelTabs.get(tabId);
-  if (!pt || panelClosed.get(tabId) === pt.site) return;
+  if (!pt?.signIn || panelClosed.get(tabId) === pt.site) return;
   const s = await settings();
-  if (!s.panelEnabled || s.panelNever.includes(await siteHash(pt.site))) return;
+  const h = await siteHash(pt.site);
+  if (!s.panelEnabled || s.panelNever.includes(h) || (await panelSnoozed()).includes(h)) return;
   // No "tabs" permission: the page URL comes from the content script's message, not chrome.tabs.get.
   const tab = { url: pt.topUrl };
   let rows = 0;
@@ -141,7 +147,7 @@ async function maybeShowPanel(tabId: number) {
     rows = matchesFor(tab.url).length;
     if (!rows) return;
   } else if ((await knownSite(pt.site)) === false) return;
-  const height = session ? 58 + Math.min(rows, 4) * 52 + 12 : 150;
+  const height = session ? 58 + Math.min(rows, 4) * 52 + 36 : 150;
   await chrome.tabs.sendMessage(tabId, { type: "showPanel", height } satisfies ContentCommand, { frameId: 0 }).catch(() => {});
 }
 
@@ -527,9 +533,12 @@ async function handlePage(msg: PageRequest, sender: chrome.runtime.MessageSender
       const pt = panelFor(sender.tab);
       if (tabId === undefined || !pt) return null;
       panelClosed.set(tabId, pt.site);
+      // Closed: stay away from this site until the browser restarts. "Never": for good.
+      const h = await siteHash(pt.site);
+      await chrome.storage.session.set({ [PANEL_SNOOZE_KEY]: [...new Set([...(await panelSnoozed()), h])] });
       if (msg.never) {
         const s = await settings();
-        await chrome.storage.local.set({ panelNever: [...new Set([...s.panelNever, await siteHash(pt.site)])] });
+        await chrome.storage.local.set({ panelNever: [...new Set([...s.panelNever, h])] });
       }
       chrome.tabs.sendMessage(tabId, { type: "hidePanel" } satisfies ContentCommand, { frameId: 0 });
       return null;
@@ -675,8 +684,11 @@ async function handleContent(msg: ContentRequest, sender: chrome.runtime.Message
         const newPage = !had || had.site !== site || (sender.frameId === 0 && had.page !== msg.page);
         if (newPage) panelClosed.delete(tabId);
         if (had && had.site !== site) lastFill.delete(tabId);
-        // Prefer the top frame; otherwise the first same-site frame with a login form.
-        if (newPage || sender.frameId === 0) panelTabs.set(tabId, { frameId: sender.frameId ?? 0, frameUrl: sender.url ?? "", site, topUrl: sender.tab!.url!, page: sender.frameId === 0 ? msg.page : had?.page });
+        const frame = sender.frameId ?? 0;
+        const appeared = msg.signIn && (newPage || !had?.signIn);
+        const ended = !newPage && had?.frameId === frame && !!had.signIn && !msg.signIn;
+        // Prefer a frame with a sign-in form, then the top frame, then the first same-site frame with fields.
+        if (newPage || appeared || ended || (frame === 0 && (msg.signIn || !had?.signIn))) panelTabs.set(tabId, { frameId: sender.frameId ?? 0, frameUrl: sender.url ?? "", site, topUrl: sender.tab!.url!, page: sender.frameId === 0 ? msg.page : had?.page, signIn: msg.signIn });
         const of = openFill.get(tabId);
         if (of && session && of.until > Date.now()) {
           const rec = items.find((i) => i.id === of.itemId);
@@ -690,7 +702,8 @@ async function handleContent(msg: ContentRequest, sender: chrome.runtime.Message
             }
           }
         }
-        if (newPage) await maybeShowPanel(tabId);
+        if (appeared) await maybeShowPanel(tabId);
+        else if (ended) chrome.tabs.sendMessage(tabId, { type: "hidePanel" } satisfies ContentCommand, { frameId: 0 }).catch(() => {});
       } else if (msg.count === 0 && panelTabs.get(tabId)?.frameId === (sender.frameId ?? 0)) {
         panelTabs.delete(tabId);
         chrome.tabs.sendMessage(tabId, { type: "hidePanel" } satisfies ContentCommand, { frameId: 0 }).catch(() => {});

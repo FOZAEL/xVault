@@ -144,6 +144,9 @@ function Panel() {
           ))}
         </div>
       )}
+      {state && !state.locked && (
+        <button type="button" onClick={() => send({ type: "closePanel", never: true })} className="shrink-0 self-start px-4 pb-2.5 text-xs text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200">Never on this site</button>
+      )}
     </Card>
   );
 }

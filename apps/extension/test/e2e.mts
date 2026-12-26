@@ -37,9 +37,10 @@ const ws = acct.workspaces.find((w) => w.meta.kind === "personal")!;
 const PAGE_PORT = 5179;
 const createdIds: string[] = [];
 const PAGE = `http://127.0.0.1:${PAGE_PORT}`;
+const LOCAL = `http://localhost:${PAGE_PORT}`; // a second site, for closing the panel
 const itemId = uuidv7();
 const user = `ext-${Date.now()}@example.test`;
-await call("POST", "/api/items", { id: itemId, workspace_id: ws.id, ...encryptItem(ws, itemId, { v: 2, type: "login", name: "Test site", fields: { username: user, password: "old-password-1" }, urls: [PAGE] }) }, login.token);
+await call("POST", "/api/items", { id: itemId, workspace_id: ws.id, ...encryptItem(ws, itemId, { v: 2, type: "login", name: "Test site", fields: { username: user, password: "old-password-1" }, urls: [PAGE, LOCAL] }) }, login.token);
 const hiddenId = uuidv7();
 await call("POST", "/api/items", { id: hiddenId, workspace_id: ws.id, ...encryptItem(ws, hiddenId, { v: 2, type: "login", name: "Hidden site", vault_only: true, fields: { username: "hidden@example.test", password: "hidden-pw" }, urls: [PAGE] }) }, login.token);
 const archivedId = uuidv7();
@@ -56,7 +57,20 @@ const modalHtml = `<!doctype html><title>Modal login</title><style>#ov{position:
 <form id=bg><input id=bgu name=username autocomplete=username style="width:260px;height:30px"><input id=bgp type=password style="width:260px;height:30px"></form>
 <div id=ov><div id=dlg role=dialog aria-modal=true><div id=step><input id=mu name=text autocomplete=username style="width:260px;height:30px"><button id=next type=button>Next</button></div></div></div>
 <script>document.getElementById("next").onclick=()=>{document.getElementById("step").innerHTML='<input id=mp type=password name=password autocomplete=current-password style="width:260px;height:30px">';};</script>`;
-const srv = createServer((req, res) => res.writeHead(200, { "Content-Type": "text/html" }).end(req.url?.startsWith("/modal") ? modalHtml : html)).listen(PAGE_PORT);
+// Pages with inputs where the panel must stay away.
+const f = (inner: string) => `<!doctype html><title>Page</title>${inner}`;
+const quiet: Record<string, string> = {
+  "/home": f('<h1>Dashboard</h1><form><input name=email type=email style="width:260px;height:30px"><button>Subscribe</button></form>'),
+  "/settings/profile": f('<form><input name=username autocomplete=username style="width:260px;height:30px"><input name=password type=password style="width:260px;height:30px"><button>Save</button></form>'),
+  "/change": f('<form><input type=password name=a style="width:260px;height:30px"><input type=password name=b style="width:260px;height:30px"><button>Change password</button></form>'),
+  "/signed-in": f('<a href="/logout">Log out</a><form><input name=username autocomplete=username style="width:260px;height:30px"><input name=password type=password style="width:260px;height:30px"><button>Go</button></form>'),
+};
+const loud: Record<string, string> = {
+  "/start": f('<form><h1>Sign in</h1><input name=email type=email style="width:260px;height:30px"><button>Continue</button></form>'),
+  // Single-page app: signing in swaps the form for a page that has inputs of its own.
+  "/spa": f('<div id=app><form><input name=username autocomplete=username style="width:260px;height:30px"><input name=password type=password style="width:260px;height:30px"></form></div><button id=in onclick="app.innerHTML=\'<form><input name=email type=email style=width:260px;height:30px><button>Invite</button></form>\'">x</button>'),
+};
+const srv = createServer((req, res) => res.writeHead(200, { "Content-Type": "text/html" }).end(req.url?.startsWith("/modal") ? modalHtml : quiet[req.url ?? ""] ?? loud[req.url ?? ""] ?? html)).listen(PAGE_PORT);
 async function frameOf(p: import("playwright").Page, hash: string) {
   for (let i = 0; i < 60; i++) {
     const f = p.frames().find((x) => x.url().includes("frame.html" + hash));
@@ -230,6 +244,41 @@ try {
     await p2.close();
   }
 
+  // The panel stays away from pages that merely have inputs, and remembers being closed.
+  {
+    const p4 = await ctx.newPage();
+    const shown = () => p4.frames().some((x) => x.url().includes("frame.html#panel"));
+    for (const path of Object.keys(quiet)) {
+      await p4.goto(PAGE + path);
+      await p4.waitForTimeout(1200);
+      assert(!shown(), `no panel on ${path}`);
+    }
+    step("no panel on newsletter, profile, change-password and signed-in pages");
+    await p4.goto(PAGE + "/start");
+    assert(await frameOf(p4, "#panel"), "panel shown on an email-first sign-in step");
+    await p4.goto(PAGE + "/spa");
+    assert(await frameOf(p4, "#panel"), "panel shown on the single-page login");
+    await p4.click("#in");
+    await p4.waitForTimeout(1200);
+    assert(!shown(), "panel gone once signed in without a page load");
+    step("panel on an email-first step; leaves after a single-page sign-in");
+    await p4.goto(LOCAL);
+    const cp = await frameOf(p4, "#panel");
+    assert(cp, "panel shown on the second site");
+    await cp.getByRole("button", { name: "Never on this site" }).waitFor();
+    await cp.getByRole("button", { name: "Close" }).dispatchEvent("click").catch((e: Error) => {
+      if (!/detached/i.test(e.message)) throw e;
+    });
+    await p4.waitForTimeout(500);
+    await p4.goto(LOCAL + "/again");
+    await p4.waitForTimeout(1200);
+    assert(!shown(), "closed panel stays closed on that site");
+    await p4.goto(PAGE);
+    assert(await frameOf(p4, "#panel"), "other sites still get the panel");
+    await p4.close();
+    step("closing the panel is remembered for that site only");
+  }
+
   // In-page menu fill.
   const page = await ctx.newPage();
   await page.goto(PAGE);
@@ -301,7 +350,7 @@ try {
   const after = await send({ type: "status" });
   assert(after.data.locked, "locked");
   const sess = await sw.evaluate(() => chrome.storage.session.get(null));
-  assert(Object.keys(sess).every((k) => k === "xv.sites" || k === "xv.saveSnoozed"), "keys wiped from session storage (only site hashes kept)");
+  assert(Object.keys(sess).every((k) => k === "xv.sites" || k === "xv.panelSnoozed" || k === "xv.saveSnoozed"), "keys wiped from session storage (only site hashes kept)");
   step("lock clears the session");
 
   // Locked: the panel still appears on a site with a saved login and offers Unlock.
